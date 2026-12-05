@@ -497,7 +497,7 @@ Error StorageManager::openFavouriteFile(FilePointer* filePointer) {
 
 // Returns error status
 Error StorageManager::loadPatternFile(FilePointer* filePointer, String* fileName, bool overwriteExisting,
-                                      bool noScaling, bool previewOnly, bool selectedDrumOnly) {
+                                      bool noScaling, bool previewOnly, bool selectedDrumOnly, bool parseOnly) {
 
 	AudioEngine::logAction("loadPatternFile");
 
@@ -509,7 +509,7 @@ Error StorageManager::loadPatternFile(FilePointer* filePointer, String* fileName
 	AudioEngine::logAction("readPatternFile");
 
 	error = instrumentClipView.pasteNotesFromFile(smDeserializer, overwriteExisting, noScaling, previewOnly,
-	                                              selectedDrumOnly);
+	                                              selectedDrumOnly, parseOnly);
 
 	FRESULT fileSuccess = activeDeserializer->closeWriter();
 

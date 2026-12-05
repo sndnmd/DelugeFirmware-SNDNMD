@@ -399,7 +399,7 @@ Error loadMidiDeviceDefinitionFile(MIDIInstrument* midiInstrument, FilePointer* 
 
 Error openPatternFile(FilePointer* filePointer);
 Error loadPatternFile(FilePointer* filePointer, String* fileName, bool overwriteExisting, bool noScaling,
-                      bool previewOnly, bool selectedDrumOnly);
+                      bool previewOnly, bool selectedDrumOnly, bool parseOnly = false);
 
 Error openFavouriteFile(FilePointer* filePointer);
 Error loadFavouriteFile(FilePointer* filePointer, String* fileName);

@@ -154,6 +154,7 @@
 #include "gui/menu_item/patched_param/integer.h"
 #include "gui/menu_item/patched_param/integer_non_fm.h"
 #include "gui/menu_item/patched_param/pan.h"
+#include "gui/menu_item/pattern_roll/pattern_roll_menu.h"
 #include "gui/menu_item/performance_session_view/editing_mode.h"
 #include "gui/menu_item/randomizer/midi_cv/bass_probability.h"
 #include "gui/menu_item/randomizer/midi_cv/chord_polyphony.h"
@@ -744,6 +745,20 @@ PLACE_SDRAM_BSS fugue_menu::Root fugueMenu{STRING_FOR_FUGUE,
                                                &fugueRandomizeMenu,
                                                &fugueApplyMenu,
                                            }};
+
+// Pattern roll (community feature) ------------------------------------------------------------
+// For kit rows, and for the kit as a whole when affect-entire is on
+
+PLACE_SDRAM_BSS pattern_roll::Pool patternRollPoolMenu{STRING_FOR_PATTERN_ROLL_POOL};
+PLACE_SDRAM_BSS pattern_roll::Roll patternRollRollMenu{STRING_FOR_PATTERN_ROLL_ROLL, 1};
+PLACE_SDRAM_BSS pattern_roll::Roll patternRollPreviousMenu{STRING_FOR_PATTERN_ROLL_PREVIOUS, -1};
+
+PLACE_SDRAM_BSS pattern_roll::Root patternRollMenu{STRING_FOR_COMMUNITY_FEATURE_PATTERN_ROLL,
+                                                   {
+                                                       &patternRollPoolMenu,
+                                                       &patternRollRollMenu,
+                                                       &patternRollPreviousMenu,
+                                                   }};
 
 // Global FX Menu
 
@@ -1617,6 +1632,7 @@ PLACE_SDRAM_BSS Submenu soundEditorRootMenuDrum{
         &soundMasterMenu,
         &arpMenu,
         &randomizerMenu,
+        &patternRollMenu,
         &audioCompMenu,
         &soundFiltersMenu,
         &soundFXMenu,
@@ -1779,6 +1795,7 @@ PLACE_SDRAM_BSS menu_item::Submenu soundEditorRootMenuMidiDrum{
         &soundEditorRootDrumActionsMenu,
         &arpMenuMIDIOrCV,
         &randomizerMenu,
+        &patternRollMenu,
     },
 };
 PLACE_SDRAM_BSS menu_item::Submenu soundEditorRootMenuGateDrum{
@@ -1787,6 +1804,7 @@ PLACE_SDRAM_BSS menu_item::Submenu soundEditorRootMenuGateDrum{
         &soundEditorRootDrumActionsMenu,
         &arpMenuMIDIOrCV,
         &randomizerMenu,
+        &patternRollMenu,
     },
 };
 
@@ -1948,6 +1966,7 @@ PLACE_SDRAM_BSS menu_item::Submenu soundEditorRootMenuKitGlobalFX{
         &kitGlobalFXActionsMenu,
         &kitClipMasterMenu,
         &kitArpMenu,
+        &patternRollMenu,
         &audioCompMenu,
         &globalFiltersMenu,
         &globalFXMenu,

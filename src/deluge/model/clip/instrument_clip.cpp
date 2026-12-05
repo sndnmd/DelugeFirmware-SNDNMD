@@ -2392,6 +2392,16 @@ void InstrumentClip::writeDataToFile(Serializer& writer, Song* song) {
 	writer.writeAttribute("drumsZoomLevel", keyboardState.drums.zoom_level);
 	writer.writeAttribute("inKeyScrollOffset", keyboardState.inKey.scrollOffset);
 	writer.writeAttribute("inKeyRowInterval", keyboardState.inKey.rowInterval);
+	// Values of the strum speed pads. Only written once they were changed.
+	if (!keyboardState.columnControl.strum.freePadsAreDefault()) {
+		writer.writeAttribute("strumFreePads", keyboardState.columnControl.strum.packFreePads());
+	}
+	if (!keyboardState.columnControl.strum.syncPadsAreDefault()) {
+		writer.writeAttribute("strumSyncPads", keyboardState.columnControl.strum.packSyncPads());
+	}
+	if (keyboardState.columnControl.strum.velocityRamp != 0) {
+		writer.writeAttribute("strumVelocityRamp", keyboardState.columnControl.strum.velocityRamp);
+	}
 
 	writer.writeOpeningTagEnd();
 
@@ -2591,6 +2601,19 @@ someError:
 
 		else if (!strcmp(tagName, "inKeyRowInterval")) {
 			keyboardState.inKey.rowInterval = reader.readTagOrAttributeValueInt();
+		}
+
+		else if (!strcmp(tagName, "strumFreePads")) {
+			keyboardState.columnControl.strum.unpackFreePads(reader.readTagOrAttributeValueInt());
+		}
+
+		else if (!strcmp(tagName, "strumSyncPads")) {
+			keyboardState.columnControl.strum.unpackSyncPads(reader.readTagOrAttributeValueInt());
+		}
+
+		else if (!strcmp(tagName, "strumVelocityRamp")) {
+			keyboardState.columnControl.strum.velocityRamp =
+			    std::clamp<int32_t>(reader.readTagOrAttributeValueInt(), -100, 100);
 		}
 
 		else if (!strcmp(tagName, "crossScreenEditLevel")) {

@@ -41,6 +41,7 @@
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
 #include "processing/sound/sound_instrument.h"
+#include <algorithm>
 #include <cstring>
 
 #include "gui/ui/keyboard/layout.h"
@@ -256,8 +257,44 @@ void KeyboardScreen::updateActiveNotes() {
 		auto& currentNote = currentNotesState.notes[idx];
 		auto& oldNote = lastNotesState.notes[currentToLastIdx[idx]];
 		if (oldNote.activationCount < currentNote.activationCount) {
-			// Retrigger required.
-			noteOff(*modelStack, *activeInstrument, clipIsActiveOnInstrument, currentNote.note);
+			// Retrigger required. (A note still waiting in the strum queue has not started, nothing to stop.)
+			if (!strumIsPending(currentNote.note)) {
+				noteOff(*modelStack, *activeInstrument, clipIsActiveOnInstrument, currentNote.note);
+			}
+		}
+	}
+
+	// Strum: if a strum column has a speed set and more than one note starts in this pass (a chord), the first
+	// note starts now and each further one a gap later, in pitch order. strumDelay holds the delay per note
+	// in audio samples; 0 means "now". strumVelocity holds the velocity per note after the strum's velocity ramp.
+	std::array<uint32_t, kMaxNumActiveNotes> strumDelay{};
+	std::array<uint8_t, kMaxNumActiveNotes> strumVelocity{};
+	if (activeInstrument->type != OutputType::KIT) {
+		controls::StrumSettings& strum = getCurrentInstrumentClip()->keyboardState.columnControl.strum;
+		uint32_t gapSamples = strum.getGapSamples();
+		if (gapSamples != 0) {
+			std::array<uint8_t, kMaxNumActiveNotes> starting{};
+			uint8_t numStarting = 0;
+			for (uint8_t idx = 0; idx < currentNotesState.count; ++idx) {
+				bool isNew = (currentToLastIdx[idx] == static_cast<size_t>(-1));
+				if (isNew
+				    || lastNotesState.notes[currentToLastIdx[idx]].activationCount
+				           < currentNotesState.notes[idx].activationCount) {
+					starting[numStarting++] = idx;
+				}
+			}
+			if (numStarting > 1) {
+				std::sort(starting.begin(), starting.begin() + numStarting, [this](uint8_t a, uint8_t b) {
+					return currentNotesState.notes[a].note < currentNotesState.notes[b].note;
+				});
+				bool downwards = strum.takeNextDirectionIsDown();
+				for (uint8_t position = 0; position < numStarting; ++position) {
+					uint8_t idx = starting[downwards ? (numStarting - 1 - position) : position];
+					strumDelay[idx] = position * gapSamples;
+					strumVelocity[idx] =
+					    strum.getRampedVelocity(currentNotesState.notes[idx].velocity, position, numStarting);
+				}
+			}
 		}
 	}
 
@@ -299,13 +336,20 @@ void KeyboardScreen::updateActiveNotes() {
 		}
 
 		// Actually sounding the note
-		if (activeInstrument->type == OutputType::KIT) {
+		bool strumDelayed = (strumDelay[idx] != 0);
+		// Part of a strummed chord: the strum's velocity ramp applies, also to the note that starts right now
+		uint8_t noteVelocity = (strumVelocity[idx] != 0) ? strumVelocity[idx] : currentNotesState.notes[idx].velocity;
+		strumRemove(newNote); // in case it was still waiting from an earlier chord
+		if (strumDelayed) {
+			// Sounded and recorded later, by strumTimerCallback()
+			strumEnqueue(newNoteState, strumVelocity[idx], AudioEngine::audioSampleTimer + strumDelay[idx]);
+		}
+		else if (activeInstrument->type == OutputType::KIT) {
 			unscrolledPadAudition(currentNotesState.notes[idx].velocity, newNote, false);
 		}
 		else {
 			((MelodicInstrument*)activeInstrument)
-			    ->beginAuditioningForNote(modelStack, newNote, currentNotesState.notes[idx].velocity,
-			                              currentNotesState.notes[idx].mpeValues);
+			    ->beginAuditioningForNote(modelStack, newNote, noteVelocity, currentNotesState.notes[idx].mpeValues);
 		}
 
 		// Post sound logic for non-retrigger events
@@ -323,42 +367,9 @@ void KeyboardScreen::updateActiveNotes() {
 			}
 		}
 
-		// Recording - this only works *if* the Clip that we're viewing right now is the Instrument's activeClip
-		if (activeInstrument->type != OutputType::KIT && clipIsActiveOnInstrument
-		    && playbackHandler.shouldRecordNotesNow() && currentSong->isClipActive(getCurrentClip())
-		    && getCurrentClip()->armedForRecording) {
-			ModelStackWithTimelineCounter* modelStackWithTimelineCounter =
-			    modelStack->addTimelineCounter(getCurrentClip());
-
-			// If count-in is on, we only got here if it's very nearly finished, so pre-empt that note.
-			// This is basic. For MIDI input, we do this in a couple more cases - see noteMessageReceived()
-			// in MelodicInstrument and Kit
-			if (isUIModeActive(UI_MODE_RECORD_COUNT_IN)) { // It definitely will be auditioning if we're here
-				ModelStackWithNoteRow* modelStackWithNoteRow = modelStackWithTimelineCounter->addNoteRow(0, NULL);
-				static_cast<MelodicInstrument*>(activeInstrument)->earlyNotes[newNote] = {
-				    .velocity = static_cast<uint8_t>(currentNotesState.notes[idx].velocity),
-				    .still_active = getCurrentInstrumentClip()->allowNoteTails(modelStackWithNoteRow),
-				};
-			}
-
-			else {
-				Action* action = actionLogger.getNewAction(ActionType::RECORD, ActionAddition::ALLOWED);
-
-				bool scaleAltered = false;
-
-				ModelStackWithNoteRow* modelStackWithNoteRow = getCurrentInstrumentClip()->getOrCreateNoteRowForYNote(
-				    newNote, modelStackWithTimelineCounter, action, &scaleAltered);
-				NoteRow* thisNoteRow = modelStackWithNoteRow->getNoteRowAllowNull();
-				if (thisNoteRow) {
-					getCurrentInstrumentClip()->recordNoteOn(modelStackWithNoteRow,
-					                                         currentNotesState.notes[idx].velocity);
-
-					// If this caused the scale to change, update scroll
-					if (action && scaleAltered) {
-						action->updateYScrollClipViewAfter();
-					}
-				}
-			}
+		// Recording. A strum-delayed note is recorded when it actually starts, see strumTimerCallback()
+		if (!strumDelayed) {
+			recordNoteOn(modelStack, activeInstrument, clipIsActiveOnInstrument, newNote, noteVelocity);
 		}
 	}
 
@@ -369,8 +380,15 @@ void KeyboardScreen::updateActiveNotes() {
 			continue;
 		} // Note is still enabled
 
+		// Let go before its turn in the strum came: it never started, so there is nothing to stop
+		if (strumRemove(oldNote)) {
+			continue;
+		}
+
 		noteOff(*modelStack, *activeInstrument, clipIsActiveOnInstrument, oldNote);
 	}
+
+	strumArmTimer();
 
 	if (lastNotesState.count != 0 && currentNotesState.count == 0) {
 		exitUIMode(UI_MODE_AUDITIONING);
@@ -382,6 +400,155 @@ void KeyboardScreen::updateActiveNotes() {
 			redrawNumericDisplay();
 		}
 	}
+}
+
+/// Records a note-on from the keyboard into the current clip, if recording is on.
+void KeyboardScreen::recordNoteOn(ModelStack* modelStack, Instrument* activeInstrument, bool clipIsActiveOnInstrument,
+                                  int32_t note, int32_t velocity) {
+	// Recording - this only works *if* the Clip that we're viewing right now is the Instrument's activeClip
+	if (activeInstrument->type != OutputType::KIT && clipIsActiveOnInstrument && playbackHandler.shouldRecordNotesNow()
+	    && currentSong->isClipActive(getCurrentClip()) && getCurrentClip()->armedForRecording) {
+		ModelStackWithTimelineCounter* modelStackWithTimelineCounter = modelStack->addTimelineCounter(getCurrentClip());
+
+		// If count-in is on, we only got here if it's very nearly finished, so pre-empt that note.
+		// This is basic. For MIDI input, we do this in a couple more cases - see noteMessageReceived()
+		// in MelodicInstrument and Kit
+		if (isUIModeActive(UI_MODE_RECORD_COUNT_IN)) { // It definitely will be auditioning if we're here
+			ModelStackWithNoteRow* modelStackWithNoteRow = modelStackWithTimelineCounter->addNoteRow(0, NULL);
+			static_cast<MelodicInstrument*>(activeInstrument)->earlyNotes[note] = {
+			    .velocity = static_cast<uint8_t>(velocity),
+			    .still_active = getCurrentInstrumentClip()->allowNoteTails(modelStackWithNoteRow),
+			};
+		}
+
+		else {
+			Action* action = actionLogger.getNewAction(ActionType::RECORD, ActionAddition::ALLOWED);
+
+			bool scaleAltered = false;
+
+			ModelStackWithNoteRow* modelStackWithNoteRow = getCurrentInstrumentClip()->getOrCreateNoteRowForYNote(
+			    note, modelStackWithTimelineCounter, action, &scaleAltered);
+			NoteRow* thisNoteRow = modelStackWithNoteRow->getNoteRowAllowNull();
+			if (thisNoteRow) {
+				getCurrentInstrumentClip()->recordNoteOn(modelStackWithNoteRow, velocity);
+
+				// If this caused the scale to change, update scroll
+				if (action && scaleAltered) {
+					action->updateYScrollClipViewAfter();
+				}
+			}
+		}
+	}
+}
+
+bool KeyboardScreen::strumIsPending(uint8_t note) const {
+	for (uint8_t i = 0; i < strumQueueCount; ++i) {
+		if (strumQueue[i].note == note) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/// Takes a note out of the strum queue. Returns whether it was in there.
+bool KeyboardScreen::strumRemove(uint8_t note) {
+	for (uint8_t i = 0; i < strumQueueCount; ++i) {
+		if (strumQueue[i].note == note) {
+			for (uint8_t j = i + 1; j < strumQueueCount; ++j) {
+				strumQueue[j - 1] = strumQueue[j];
+			}
+			strumQueueCount--;
+			return true;
+		}
+	}
+	return false;
+}
+
+void KeyboardScreen::strumEnqueue(const NoteState& noteState, uint8_t velocity, uint32_t dueTime) {
+	if (strumQueueCount >= strumQueue.size()) {
+		return; // can't happen: the queue is as big as the list of active notes
+	}
+	StrumQueueEntry& entry = strumQueue[strumQueueCount++];
+	entry.note = noteState.note;
+	entry.velocity = velocity;
+	memcpy(entry.mpeValues, noteState.mpeValues, sizeof(entry.mpeValues));
+	entry.dueTime = dueTime;
+}
+
+void KeyboardScreen::strumClear() {
+	strumQueueCount = 0;
+	uiTimerManager.unsetTimer(TimerName::KEYBOARD_STRUM);
+}
+
+/// (Re)starts the timer for the queued note that is due first
+void KeyboardScreen::strumArmTimer() {
+	if (strumQueueCount == 0) {
+		if (uiTimerManager.isTimerSet(TimerName::KEYBOARD_STRUM)) {
+			uiTimerManager.unsetTimer(TimerName::KEYBOARD_STRUM);
+		}
+		return;
+	}
+	int32_t soonest = 2147483647;
+	for (uint8_t i = 0; i < strumQueueCount; ++i) {
+		int32_t timeTil = static_cast<int32_t>(strumQueue[i].dueTime - AudioEngine::audioSampleTimer);
+		soonest = std::min(soonest, timeTil);
+	}
+	uiTimerManager.setTimerSamples(TimerName::KEYBOARD_STRUM, std::max<int32_t>(soonest, 1));
+}
+
+void KeyboardScreen::strumTimerCallback() {
+	if (strumQueueCount == 0) {
+		return;
+	}
+
+	// The keyboard went away while notes were still waiting
+	if (getRootUI() != this || getCurrentOutputType() == OutputType::KIT) {
+		strumClear();
+		return;
+	}
+
+	// Starting a note may record it into the clip - not while the SD card routine is running. Try again shortly.
+	if (sdRoutineLock) {
+		uiTimerManager.setTimer(TimerName::KEYBOARD_STRUM, 1);
+		return;
+	}
+
+	Instrument* activeInstrument = getCurrentInstrument();
+	char modelStackMemory[MODEL_STACK_MAX_SIZE];
+	ModelStack* modelStack = setupModelStackWithSong(modelStackMemory, currentSong);
+	bool clipIsActiveOnInstrument = makeCurrentClipActiveOnInstrumentIfPossible(modelStack);
+
+	uint8_t i = 0;
+	while (i < strumQueueCount) {
+		if (static_cast<int32_t>(strumQueue[i].dueTime - AudioEngine::audioSampleTimer) > 0) {
+			++i; // not yet
+			continue;
+		}
+
+		StrumQueueEntry entry = strumQueue[i];
+		strumRemove(entry.note); // the next entry moves to position i
+
+		// Only if the chord is still held. (Normally a released note is taken out of the queue right away.)
+		if (!currentNotesState.noteEnabled(entry.note)) {
+			continue;
+		}
+
+		// Ensure the note isn't already sounding from the sequence
+		auto* activeClip = static_cast<InstrumentClip*>(activeInstrument->getActiveClip());
+		if (activeClip == nullptr) {
+			continue;
+		}
+		NoteRow* noteRow = activeClip->getNoteRowForYNote(entry.note);
+		if (noteRow && noteRow->sequenced) {
+			continue;
+		}
+
+		((MelodicInstrument*)activeInstrument)
+		    ->beginAuditioningForNote(modelStack, entry.note, entry.velocity, entry.mpeValues);
+		recordNoteOn(modelStack, activeInstrument, clipIsActiveOnInstrument, entry.note, entry.velocity);
+	}
+
+	strumArmTimer();
 }
 
 void KeyboardScreen::noteOff(ModelStack& modelStack, Instrument& activeInstrument, bool clipIsActiveOnInstrument,

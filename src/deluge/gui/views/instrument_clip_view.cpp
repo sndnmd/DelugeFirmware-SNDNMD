@@ -251,6 +251,29 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo
 
 	maybeStartShortcutOverview(b, on);
 
+	// Pattern roll: LOAD let go. Dealt with here after a roll so the song browser doesn't open. And View only ends the
+	// load mode when nothing else is going on, so do it here too if audition pads are still held.
+	if (b == LOAD && on) {
+		patternRollUsed = false;
+	}
+	else if (b == LOAD && isUIModeActive(UI_MODE_HOLDING_LOAD_BUTTON)
+	         && (patternRollUsed
+	             || (isUIModeActive(UI_MODE_AUDITIONING) && getCurrentOutputType() == OutputType::KIT
+	                 && runtimeFeatureSettings.get(RuntimeFeatureSettingType::PatternRoll)
+	                        == RuntimeFeatureStateToggle::On))) {
+		if (inCardRoutine) {
+			return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE;
+		}
+		bool wasUsed = patternRollUsed;
+		patternRollUsed = false;
+		exitUIMode(UI_MODE_HOLDING_LOAD_BUTTON);
+		indicator_leds::setLedState(IndicatorLED::LOAD, false);
+		if (wasUsed && display->have7SEG()) {
+			redrawNumericDisplay(); // The pool or file name was left on the display
+		}
+		return ActionResult::DEALT_WITH;
+	}
+
 	// Scale mode button
 	if (b == SCALE_MODE && currentUIMode != UI_MODE_HOLDING_LOAD_BUTTON) {
 		return handleScaleButtonAction(on, inCardRoutine);
@@ -1536,7 +1559,7 @@ getOut:
 #pragma GCC diagnostic pop
 
 Error InstrumentClipView::pasteNotesFromFile(Deserializer& reader, bool overwriteExisting, bool noScaling,
-                                             bool previewOnly, bool selectedDrumOnly) {
+                                             bool previewOnly, bool selectedDrumOnly, bool parseOnly) {
 	Error error = Error::NONE;
 
 	if (false) {
@@ -1708,6 +1731,11 @@ getOut: {}
 				}
 			}
 		}
+	}
+
+	// Pattern roll reads the file into the copied note rows and places the notes itself
+	if (parseOnly) {
+		return Error::NONE;
 	}
 
 	// Pasting notes to the View
@@ -2188,6 +2216,373 @@ ActionResult InstrumentClipView::potentiallyRandomizeDrumSample(Kit* kit, Drum* 
 
 	// we didn't randomize a drum sample
 	return ActionResult::NOT_DEALT_WITH;
+}
+
+// PATTERN ROLL (community feature)
+// Kit clip view. Hold LOAD + turn <>: swap the notes of a kit row for a random pattern file from the row's pool;
+// turning left steps back again. Hold LOAD + turn the vertical encoder: choose the pool, which is a folder inside
+// PATTERNS/RHYTHMIC/DRUM holding single-row pattern files. The rows are those whose audition pads are held (press LOAD
+// first), or else the selected drum. Hold LOAD + AFFECT ENTIRE + turn <>: every row that has a pool.
+// The same is in the sound editor, as the "Pattern Roll" menu of a kit row and of the kit (affect-entire).
+
+static constexpr const char* kPatternRollFolder = "PATTERNS/RHYTHMIC/DRUM";
+static const uint32_t patternRollUIModes[] = {UI_MODE_HOLDING_LOAD_BUTTON, UI_MODE_AUDITIONING, 0};
+
+// Not on the stack and not "String", to stay clear of malloc while going through a directory
+static char patternRollName[256];
+static char patternRollWrapName[256];
+
+static void patternRollCopyName(char* dest, char const* source) {
+	strncpy(dest, source, 255);
+	dest[255] = 0;
+}
+
+static bool isPatternFilename(char const* filename) {
+	if (filename[0] == '.') {
+		return false;
+	}
+	char const* dotPos = strrchr(filename, '.');
+	return (dotPos != nullptr && !strcasecmp(dotPos, ".XML"));
+}
+
+bool InstrumentClipView::patternRollActive() {
+	return isUIModeActive(UI_MODE_HOLDING_LOAD_BUTTON) && isUIModeWithinRange(patternRollUIModes)
+	       && getCurrentUI() == this && getCurrentOutputType() == OutputType::KIT
+	       && runtimeFeatureSettings.get(RuntimeFeatureSettingType::PatternRoll) == RuntimeFeatureStateToggle::On;
+}
+
+/// Fills noteRowIds (room for kDisplayHeight) with the rows to act on and returns how many there are
+int32_t InstrumentClipView::patternRollGetRows(int32_t* noteRowIds, bool selectedDrumOnly) {
+	InstrumentClip* clip = getCurrentInstrumentClip();
+	int32_t numRows = 0;
+
+	if (!selectedDrumOnly && isUIModeActive(UI_MODE_AUDITIONING)) {
+		for (int32_t yDisplay = 0; yDisplay < kDisplayHeight; yDisplay++) {
+			if (!auditionPadIsPressed[yDisplay]) {
+				continue;
+			}
+			int32_t noteRowId = yDisplay + clip->yScroll;
+			if (noteRowId < 0 || noteRowId >= clip->noteRows.getNumElements()) {
+				continue;
+			}
+			if (clip->noteRows.getElement(noteRowId)->drum == nullptr) {
+				continue;
+			}
+			noteRowIds[numRows++] = noteRowId;
+		}
+	}
+	else {
+		Kit* kit = (Kit*)clip->output;
+		int32_t noteRowId;
+		if (kit->selectedDrum != nullptr && clip->getNoteRowForDrum(kit->selectedDrum, &noteRowId) != nullptr) {
+			noteRowIds[numRows++] = noteRowId;
+		}
+	}
+	return numRows;
+}
+
+/// Shows a pool or file name. On 7SEG it stays (scrolling if long) until LOAD is let go
+void InstrumentClipView::patternRollShowName(char const* name) {
+	if (display->haveOLED()) {
+		display->displayPopup(name);
+		return;
+	}
+	display->cancelPopup();
+	bool andAHalf;
+	if (display->getEncodedPosFromLeft(99999, name, &andAHalf) > kNumericDisplayLength) {
+		display->setScrollingText(name, 0, kInitialFlashTime + kFlashTime);
+	}
+	else {
+		display->setText(name);
+	}
+}
+
+/// Steps the pool of the rows to the next (or previous) folder in PATTERNS/RHYTHMIC/DRUM, in alphabetical order
+void InstrumentClipView::patternRollChoosePool(int32_t offset) {
+	patternRollUsed = true;
+
+	int32_t noteRowIds[kDisplayHeight];
+	int32_t numRows = patternRollGetRows(noteRowIds, false);
+	if (numRows == 0) {
+		return;
+	}
+
+	InstrumentClip* clip = getCurrentInstrumentClip();
+	Drum* firstDrum = clip->noteRows.getElement(noteRowIds[0])->drum;
+	char const* current = firstDrum->patternRollPool.c_str();
+	bool haveCurrent = (current[0] != 0);
+	bool forward = (offset >= 0);
+
+	char const* noPools[2] = {"NONE", "No pattern pools"};
+
+	staticDIR = D_TRY_CATCH(FatFS::Directory::open(kPatternRollFolder), error, {
+		display->displayPopup(noPools);
+		return;
+	});
+
+	// One pass: find the current pool's neighbour in that direction, and the folder to wrap around to
+	patternRollName[0] = 0;
+	patternRollWrapName[0] = 0;
+	while (f_readdir(&staticDIR.inner(), &staticFNO) == FR_OK && staticFNO.fname[0] != 0) {
+		audioFileManager.loadAnyEnqueuedClusters();
+		if (!(staticFNO.fattrib & AM_DIR) || staticFNO.fname[0] == '.') {
+			continue;
+		}
+
+		int32_t toWrap = patternRollWrapName[0] ? strcasecmp(staticFNO.fname, patternRollWrapName) : (forward ? -1 : 1);
+		if (forward ? (toWrap < 0) : (toWrap > 0)) {
+			patternRollCopyName(patternRollWrapName, staticFNO.fname);
+		}
+
+		if (haveCurrent) {
+			int32_t toCurrent = strcasecmp(staticFNO.fname, current);
+			if (forward ? (toCurrent > 0) : (toCurrent < 0)) {
+				int32_t toBest = patternRollName[0] ? strcasecmp(staticFNO.fname, patternRollName) : (forward ? -1 : 1);
+				if (forward ? (toBest < 0) : (toBest > 0)) {
+					patternRollCopyName(patternRollName, staticFNO.fname);
+				}
+			}
+		}
+	}
+
+	char const* chosen = patternRollName[0] ? patternRollName : patternRollWrapName;
+	if (chosen[0] == 0) {
+		display->displayPopup(noPools);
+		return;
+	}
+
+	for (int32_t r = 0; r < numRows; r++) {
+		Drum* drum = clip->noteRows.getElement(noteRowIds[r])->drum;
+		drum->patternRollPool = chosen;
+		drum->patternRollLastFile.clear();
+	}
+
+	patternRollShowName(chosen);
+}
+
+/// Picks a random pattern file from dirPath: its name into patternRollName, where it is on the card into filePointer.
+/// Not the file this drum got last time, unless it's the only one. Returns false if there's none.
+bool InstrumentClipView::patternRollPickFile(Drum* drum, char const* dirPath, FilePointer* filePointer) {
+	staticDIR = D_TRY_CATCH(FatFS::Directory::open(dirPath), error, { return false; });
+
+	char const* lastFile = drum->patternRollLastFile.c_str();
+	bool sawLastFile = false;
+	FilePointer lastFilePointer;
+	FilePointer thisFilePointer;
+	int32_t fileCount = 0;
+
+	while (f_readdir_get_filepointer(&staticDIR.inner(), &staticFNO, &thisFilePointer) == FR_OK
+	       && staticFNO.fname[0] != 0) {
+		audioFileManager.loadAnyEnqueuedClusters();
+		if ((staticFNO.fattrib & AM_DIR) || !isPatternFilename(staticFNO.fname)) {
+			continue;
+		}
+		if (!strcasecmp(staticFNO.fname, lastFile)) {
+			sawLastFile = true;
+			lastFilePointer = thisFilePointer;
+			continue;
+		}
+		if (random(fileCount++) == 0) { // Algorithm: Reservoir Sampling with k=1
+			patternRollCopyName(patternRollName, staticFNO.fname);
+			*filePointer = thisFilePointer;
+		}
+	}
+
+	if (fileCount == 0 && sawLastFile) {
+		patternRollCopyName(patternRollName, lastFile);
+		*filePointer = lastFilePointer;
+		fileCount = 1;
+	}
+	return (fileCount != 0);
+}
+
+/// The gesture: LOAD held and <> turned. With AFFECT ENTIRE held as well, every row that has a pool.
+void InstrumentClipView::patternRoll(int32_t offset) {
+	patternRollUsed = true;
+	bool allRows = Buttons::isButtonPressed(deluge::hid::button::AFFECT_ENTIRE);
+	patternRollDo(offset, allRows ? PatternRollRows::ALL_WITH_POOL : PatternRollRows::HELD_OR_SELECTED, false);
+}
+
+/// From the Pattern Roll menu: the drum being edited or, in the kit's affect-entire menu, every row that has a pool
+void InstrumentClipView::patternRollFromMenu(int32_t offset, bool allRows) {
+	if (sdRoutineLock || getCurrentOutputType() != OutputType::KIT) {
+		return;
+	}
+	patternRollDo(offset, allRows ? PatternRollRows::ALL_WITH_POOL : PatternRollRows::SELECTED_DRUM, true);
+}
+
+/// Fills names with the pool folders in alphabetical order. Returns how many, or -1 if the card can't be read now.
+int32_t InstrumentClipView::patternRollListPools(char names[][kPatternRollPoolNameSize], int32_t maxPools) {
+	if (sdRoutineLock) {
+		return -1;
+	}
+	staticDIR = D_TRY_CATCH(FatFS::Directory::open(kPatternRollFolder), error, { return 0; });
+
+	int32_t numPools = 0;
+	while (numPools < maxPools && f_readdir(&staticDIR.inner(), &staticFNO) == FR_OK && staticFNO.fname[0] != 0) {
+		audioFileManager.loadAnyEnqueuedClusters();
+		if (!(staticFNO.fattrib & AM_DIR) || staticFNO.fname[0] == '.'
+		    || strlen(staticFNO.fname) >= kPatternRollPoolNameSize) {
+			continue;
+		}
+		int32_t i = numPools;
+		while (i > 0 && strcasecmp(staticFNO.fname, names[i - 1]) < 0) {
+			strcpy(names[i], names[i - 1]);
+			i--;
+		}
+		strcpy(names[i], staticFNO.fname);
+		numPools++;
+	}
+	return numPools;
+}
+
+/// Says what a roll did. A popup, except on 7SEG for a name (which has to scroll) and for anything from the menu:
+/// there the text stays, until LOAD is let go or the menu is moved on.
+void InstrumentClipView::patternRollReport(char const* shortText, char const* longText, bool isName, bool fromMenu) {
+	char const* text = display->haveOLED() ? longText : shortText;
+	if (isName || (fromMenu && display->have7SEG())) {
+		patternRollShowName(text);
+	}
+	else {
+		display->displayPopup(text);
+	}
+}
+
+void InstrumentClipView::patternRollDo(int32_t offset, PatternRollRows rows, bool fromMenu) {
+
+	// Turning left steps back through the rolls. Each one is an undo step.
+	if (offset < 0) {
+		// From the menu the sound editor is on top, so the view isn't to be scrolled or its LEDs redone
+		Action* lastAction = actionLogger.firstAction[BEFORE];
+		if (lastAction != nullptr && lastAction->type == ActionType::PATTERN_PASTE
+		    && actionLogger.revert(BEFORE, !fromMenu, !fromMenu)) {
+			uiNeedsRendering(this);
+			patternRollReport("BACK", "Previous pattern", false, fromMenu);
+		}
+		else {
+			patternRollReport("NONE", "No earlier pattern", false, fromMenu);
+		}
+		return;
+	}
+
+	InstrumentClip* clip = getCurrentInstrumentClip();
+	bool allRows = (rows == PatternRollRows::ALL_WITH_POOL);
+
+	int32_t noteRowIds[kDisplayHeight];
+	int32_t numRows = allRows ? clip->noteRows.getNumElements()
+	                          : patternRollGetRows(noteRowIds, rows == PatternRollRows::SELECTED_DRUM);
+	if (numRows == 0) {
+		return;
+	}
+
+	char modelStackMemory[MODEL_STACK_MAX_SIZE];
+	ModelStackWithTimelineCounter* modelStack = currentSong->setupModelStackWithCurrentClip(modelStackMemory);
+
+	// Pattern files hold raw ticks and don't say which resolution they were made at. Take it as the default one, where
+	// a 16th-note is 24 ticks, so the pattern keeps its own length whatever the zoom.
+	float scaleFactor = (float)currentSong->getSixteenthNoteLength() / 24.0f;
+
+	Action* action = nullptr;
+	int32_t rowsRolled = 0;
+	bool noPool = allRows; // Until a row with a pool turns up
+	bool emptyPool = false;
+
+	for (int32_t r = 0; r < numRows; r++) {
+		int32_t noteRowId = allRows ? r : noteRowIds[r];
+		NoteRow* noteRow = clip->noteRows.getElement(noteRowId);
+		Drum* drum = noteRow->drum;
+
+		if (allRows) {
+			// Having a pool is what puts a row in. Muted and empty rows too.
+			if (drum == nullptr || drum->patternRollPool.empty()) {
+				continue;
+			}
+			noPool = false;
+		}
+		else if (drum->patternRollPool.empty()) {
+			noPool = true;
+			continue;
+		}
+
+		String dirPath;
+		Error error = dirPath.set(kPatternRollFolder);
+		if (error == Error::NONE) {
+			error = dirPath.concatenate("/");
+		}
+		if (error == Error::NONE) {
+			error = dirPath.concatenate(drum->patternRollPool.c_str());
+		}
+		if (error != Error::NONE) {
+			display->displayError(error);
+			break;
+		}
+
+		FilePointer filePointer;
+		if (!patternRollPickFile(drum, dirPath.get(), &filePointer)) {
+			emptyPool = true;
+			continue;
+		}
+
+		// Just reads the file into the copied note rows
+		error = StorageManager::loadPatternFile(&filePointer, nullptr, true, true, false, true, true);
+		if (error != Error::NONE) {
+			display->displayError(error);
+			break;
+		}
+
+		// A pool file has one row. If there are more, take the first one with notes
+		CopiedNoteRow* copiedNoteRow = firstCopiedNoteRow;
+		while (copiedNoteRow != nullptr && copiedNoteRow->numNotes == 0 && copiedNoteRow->next != nullptr) {
+			copiedNoteRow = copiedNoteRow->next;
+		}
+		int32_t patternLength = (int32_t)roundf((float)copiedScreenWidth * scaleFactor);
+		if (copiedNoteRow == nullptr || patternLength < 1) {
+			emptyPool = true;
+			continue;
+		}
+
+		if (action == nullptr) {
+			action = actionLogger.getNewAction(ActionType::PATTERN_PASTE, ActionAddition::NOT_ALLOWED);
+		}
+
+		ModelStackWithNoteRow* modelStackWithNoteRow = modelStack->addNoteRow(noteRowId, noteRow);
+		if (!noteRow->pasteRepeating(modelStackWithNoteRow, copiedNoteRow, scaleFactor, patternLength, action)) {
+			display->displayError(Error::INSUFFICIENT_RAM);
+			break;
+		}
+
+		drum->patternRollLastFile = patternRollName;
+		rowsRolled++;
+	}
+
+	if (action != nullptr) {
+		actionLogger.closeAction(ActionType::PATTERN_PASTE);
+	}
+
+	if (rowsRolled != 0) {
+		uiNeedsRendering(this);
+
+		if (rowsRolled == 1) {
+			char* dot = strrchr(patternRollName, '.');
+			if (dot != nullptr) {
+				*dot = 0; // Show the name without ".XML"
+			}
+			patternRollReport(patternRollName, patternRollName, true, fromMenu);
+		}
+		else {
+			char shortText[8];
+			char longText[24];
+			snprintf(shortText, sizeof(shortText), "%d", (int)rowsRolled);
+			snprintf(longText, sizeof(longText), "Rolled %d rows", (int)rowsRolled);
+			patternRollReport(shortText, longText, false, fromMenu);
+		}
+	}
+	else if (noPool) {
+		patternRollReport("POOL", "No pool chosen", false, fromMenu);
+	}
+	else if (emptyPool) {
+		patternRollReport("EMPT", "No patterns in pool", false, fromMenu);
+	}
 }
 
 ActionResult InstrumentClipView::commandEnterNoteVelocityEditor(int32_t x, int32_t y) {
@@ -6400,6 +6795,15 @@ ActionResult InstrumentClipView::verticalEncoderAction(int32_t offset, bool inCa
 		return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE; // Allow sometimes.
 	}
 
+	// Pattern roll: LOAD + turn chooses the pool folder of the row
+	if (patternRollActive()) {
+		if (inCardRoutine) {
+			return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE;
+		}
+		patternRollChoosePool(offset);
+		return ActionResult::DEALT_WITH;
+	}
+
 	bool inNoteRowEditor = getCurrentUI() == &soundEditor && soundEditor.inNoteRowEditor();
 
 	char modelStackMemory[MODEL_STACK_MAX_SIZE];
@@ -6725,6 +7129,12 @@ ActionResult InstrumentClipView::horizontalEncoderAction(int32_t offset) {
 	uiNeedsRendering(this);
 	if (sdRoutineLock) {
 		return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE; // Just be safe - maybe not necessary
+	}
+
+	// Pattern roll: LOAD + turn swaps the row's notes for a random pattern from its pool (left: step back)
+	if (patternRollActive()) {
+		patternRoll(offset);
+		return ActionResult::DEALT_WITH;
 	}
 
 	// If holding down notes

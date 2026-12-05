@@ -24,6 +24,7 @@
 #include "gui/ui/keyboard/column_controls/scale_mode.h"
 #include "gui/ui/keyboard/column_controls/session.h"
 #include "gui/ui/keyboard/column_controls/song_chord_mem.h"
+#include "gui/ui/keyboard/column_controls/strum.h"
 #include "gui/ui/keyboard/column_controls/velocity.h"
 
 namespace deluge::gui::ui::keyboard::layout {
@@ -37,6 +38,8 @@ enum ColumnControlFunction : int8_t {
 	SCALE_MODE,
 	DX,
 	SESSION,
+	STRUM,
+	STRUM_SYNC,
 	// BEAT_REPEAT,
 	COL_CTRL_FUNC_MAX,
 };
@@ -53,6 +56,11 @@ struct ColumnControlState {
 	ScaleModeColumn scaleModeColumn{};
 	DXColumn dxColumn{};
 	SessionColumn sessionColumn{};
+
+	/// Shared by the two strum columns; read by the keyboard screen when it starts the notes of a chord
+	StrumSettings strum{};
+	StrumColumn strumColumn{false};
+	StrumColumn strumSyncColumn{true};
 
 	ColumnControlFunction leftColFunc = VELOCITY;
 	ColumnControlFunction lastLeftFunc = VELOCITY; // Used to restore the left column function after a temporary change

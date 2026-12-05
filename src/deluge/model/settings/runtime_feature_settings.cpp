@@ -230,6 +230,11 @@ void RuntimeFeatureSettings::init() {
 	SetupOnOffSetting(settings[RuntimeFeatureSettingType::ArrangerLoop2Fx],
 	                  STRING_FOR_COMMUNITY_FEATURE_ARRANGER_LOOP_2_FX, "arrangerLoop2Fx",
 	                  RuntimeFeatureStateToggle::Off);
+
+	// Pattern Roll (kit clip view: hold LOAD + turn <> to swap a row's notes for a random pattern file from the row's
+	// pool folder in PATTERNS/RHYTHMIC/DRUM, hold LOAD + turn the vertical encoder to choose that folder)
+	SetupOnOffSetting(settings[RuntimeFeatureSettingType::PatternRoll], STRING_FOR_COMMUNITY_FEATURE_PATTERN_ROLL,
+	                  "patternRoll", RuntimeFeatureStateToggle::Off);
 }
 
 void RuntimeFeatureSettings::factoryReset(bool showPopup) {

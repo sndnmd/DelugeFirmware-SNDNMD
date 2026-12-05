@@ -74,6 +74,7 @@ enum RuntimeFeatureSettingType : uint32_t {
 	ShortcutOverlay,
 	ArrangerLoop,
 	ArrangerLoop2Fx,
+	PatternRoll,
 	MaxElement // Keep as boundary
 };
 

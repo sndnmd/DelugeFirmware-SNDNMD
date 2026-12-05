@@ -59,6 +59,9 @@ public:
 
 	void killColumnSwitchKey(int32_t column);
 
+	/// Called by the KEYBOARD_STRUM timer: starts the delayed notes of a strummed chord that are due
+	void strumTimerCallback();
+
 	// ui
 	UIType getUIType() override { return UIType::KEYBOARD_SCREEN; }
 	UIType getUIContextType() override { return UIType::INSTRUMENT_CLIP; }
@@ -74,6 +77,21 @@ private:
 	void updateActiveNotes();
 
 	void noteOff(ModelStack& modelStack, Instrument& activeInstrument, bool clipIsActiveOnInstrument, int32_t note);
+	void recordNoteOn(ModelStack* modelStack, Instrument* activeInstrument, bool clipIsActiveOnInstrument, int32_t note,
+	                  int32_t velocity);
+
+	// Strum: notes of a chord that are waiting for their turn. See column_controls/strum.h
+	struct StrumQueueEntry {
+		uint8_t note;
+		uint8_t velocity;
+		int16_t mpeValues[3];
+		uint32_t dueTime; // in audio samples, compared against AudioEngine::audioSampleTimer
+	};
+	[[nodiscard]] bool strumIsPending(uint8_t note) const;
+	bool strumRemove(uint8_t note);
+	void strumEnqueue(const NoteState& noteState, uint8_t velocity, uint32_t dueTime);
+	void strumClear();
+	void strumArmTimer();
 
 	ClipMinder* toClipMinder() override { return this; }
 	void setLedStates();
@@ -94,6 +112,9 @@ private:
 	PressedPad pressedPads[kMaxNumKeyboardPadPresses];
 	NotesState lastNotesState;
 	NotesState currentNotesState;
+
+	std::array<StrumQueueEntry, kMaxNumActiveNotes> strumQueue{};
+	uint8_t strumQueueCount = 0;
 
 	bool keyboardButtonActive = false;
 	bool keyboardButtonUsed = false;

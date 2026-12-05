@@ -77,6 +77,7 @@ RoundedCornersSettingToggle menuRoundedCorners(RuntimeFeatureSettingType::Rounde
 Setting menuShortcutOverlay(RuntimeFeatureSettingType::ShortcutOverlay);
 SettingToggle menuArrangerLoop(RuntimeFeatureSettingType::ArrangerLoop);
 SettingToggle menuArrangerLoop2Fx(RuntimeFeatureSettingType::ArrangerLoop2Fx);
+SettingToggle menuPatternRoll(RuntimeFeatureSettingType::PatternRoll);
 
 std::array<MenuItem*, RuntimeFeatureSettingType::MaxElement - kNonTopLevelSettings> subMenuEntries{
     &menuDrumRandomizer,
@@ -106,7 +107,8 @@ std::array<MenuItem*, RuntimeFeatureSettingType::MaxElement - kNonTopLevelSettin
     &menuShowBatteryLevel,
     &menuShortcutOverlay,
     &menuArrangerLoop,
-    &menuArrangerLoop2Fx};
+    &menuArrangerLoop2Fx,
+    &menuPatternRoll};
 
 Settings::Settings(l10n::String name, l10n::String title) : menu_item::Submenu(name, title, subMenuEntries) {
 }

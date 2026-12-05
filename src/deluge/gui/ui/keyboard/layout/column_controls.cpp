@@ -46,6 +46,8 @@ l10n::String functionNames[] = {
     l10n::String::STRING_FOR_COLUMN_SCALE_MODE,
     l10n::String::STRING_FOR_COLUMN_DX,
     l10n::String::STRING_FOR_COLUMN_SESSION,
+    l10n::String::STRING_FOR_COLUMN_STRUM,
+    l10n::String::STRING_FOR_COLUMN_STRUM_SYNC,
     l10n::String::STRING_FOR_COLUMN_BEAT_REPEAT,
 };
 
@@ -212,6 +214,10 @@ ControlColumn* ColumnControlState::getColumnForFunc(ColumnControlFunction func) 
 		return &dxColumn;
 	case SESSION:
 		return &sessionColumn;
+	case STRUM:
+		return &strumColumn;
+	case STRUM_SYNC:
+		return &strumSyncColumn;
 	// explicit fallthrough cases
 	case COL_CTRL_FUNC_MAX:;
 	}
@@ -236,6 +242,10 @@ const char* columnFunctionToString(ColumnControlFunction func) {
 		return "dx";
 	case SESSION:
 		return "session";
+	case STRUM:
+		return "strum";
+	case STRUM_SYNC:
+		return "strum_sync";
 	// explicit fallthrough cases
 	case COL_CTRL_FUNC_MAX: // counter: should not appear here
 	    ;
@@ -267,6 +277,12 @@ ColumnControlFunction stringToColumnFunction(char const* string) {
 	}
 	else if (!strcmp(string, "session")) {
 		return SESSION;
+	}
+	else if (!strcmp(string, "strum")) {
+		return STRUM;
+	}
+	else if (!strcmp(string, "strum_sync")) {
+		return STRUM_SYNC;
 	}
 	else {
 		return VELOCITY; // unknown column, just pick the default

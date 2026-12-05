@@ -49,6 +49,11 @@ public:
 	std::string drumName;
 	Kit* kit;
 
+	// Pattern roll: the folder inside PATTERNS/RHYTHMIC/DRUM this drum's patterns are rolled from, and the file
+	// rolled last. Held for the session, not saved.
+	std::string patternRollPool;
+	std::string patternRollLastFile;
+
 	const DrumType type;
 	bool noteRowAssignedTemp;
 	uint8_t earlyNoteVelocity; // If 0, then there's none

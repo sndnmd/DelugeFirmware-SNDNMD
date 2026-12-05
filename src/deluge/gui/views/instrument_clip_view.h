@@ -69,6 +69,15 @@ static constexpr const char* PATTERN_FILE_VERSION = "0.0.1";
 
 enum class NudgeMode { QUANTIZE, QUANTIZE_ALL };
 
+// Pattern roll
+constexpr int32_t kPatternRollPoolNameSize = 48; // Longest pool folder name the menu lists, with its terminator
+constexpr int32_t kPatternRollMaxPools = 48;
+enum class PatternRollRows {
+	HELD_OR_SELECTED, // Rows whose audition pads are held, or else the selected drum
+	SELECTED_DRUM,
+	ALL_WITH_POOL,
+};
+
 class InstrumentClipView final : public ClipView, public InstrumentClipMinder {
 public:
 	InstrumentClipView();
@@ -89,6 +98,19 @@ public:
 	ActionResult padAction(int32_t x, int32_t y, int32_t velocity) override;
 	ActionResult potentiallyRandomizeDrumSamples();
 	ActionResult potentiallyRandomizeDrumSample(Kit* kit, Drum* drum, char* chosenFilename);
+
+	// PATTERN ROLL (community feature): hold LOAD + turn an encoder in a kit clip
+	bool patternRollActive();
+	void patternRoll(int32_t offset);
+	void patternRollFromMenu(int32_t offset, bool allRows);
+	void patternRollDo(int32_t offset, PatternRollRows rows, bool fromMenu);
+	void patternRollChoosePool(int32_t offset);
+	int32_t patternRollListPools(char names[][kPatternRollPoolNameSize], int32_t maxPools);
+	int32_t patternRollGetRows(int32_t* noteRowIds, bool selectedDrumOnly);
+	bool patternRollPickFile(Drum* drum, char const* dirPath, FilePointer* filePointer);
+	void patternRollShowName(char const* name);
+	void patternRollReport(char const* shortText, char const* longText, bool isName, bool fromMenu);
+	bool patternRollUsed = false; // An encoder was turned for pattern roll while LOAD has been held
 	ActionResult commandEnterNoteVelocityEditor(int32_t x, int32_t y);
 	ActionResult commandLearnMutePad(int32_t y, int32_t velocity);
 	ActionResult commandLearnAuditionPad(InstrumentClip* clip, Output* output, OutputType outputType, int32_t yDisplay,
@@ -313,7 +335,7 @@ public:
 	void handleNoteRowEditorAuditionPadAction(int32_t y);
 	void copyNotesToFile(Serializer& writer, bool selectedDrumOnly = false);
 	Error pasteNotesFromFile(Deserializer& reader, bool overwriteExisting, bool noScaling, bool previewOnly,
-	                         bool selectedDrumOnly);
+	                         bool selectedDrumOnly, bool parseOnly = false);
 	void patternPreview();
 	void patternClear();
 	ActionResult handleNoteRowEditorVerticalEncoderAction(int32_t offset, bool inCardRoutine);

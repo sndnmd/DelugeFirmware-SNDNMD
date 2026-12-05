@@ -51,6 +51,8 @@ enum class TimerName {
 	SELECTED_NOTE_PULSE,
 	/// Idle countdown before the screensaver appears, then its frame clock while it shows
 	SCREENSAVER,
+	/// Next delayed note of a strummed chord in the keyboard view
+	KEYBOARD_STRUM,
 	/// Total number of timers
 	NUM_TIMERS
 };

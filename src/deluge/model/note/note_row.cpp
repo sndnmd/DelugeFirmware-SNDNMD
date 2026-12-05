@@ -4073,6 +4073,64 @@ bool NoteRow::paste(ModelStackWithNoteRow* modelStack, CopiedNoteRow* copiedNote
 	return true;
 }
 
+/// Pattern roll: replaces all of this row's notes with the copied ones. Unlike paste(), this ignores what is on screen:
+/// the notes go in from position 0 at their own length (scaleFactor only converts between tick resolutions), and
+/// the pattern is repeated every patternLength ticks until the row is full. The last repeat is cut off at the row's
+/// end.
+bool NoteRow::pasteRepeating(ModelStackWithNoteRow* modelStack, CopiedNoteRow* copiedNoteRow, float scaleFactor,
+                             int32_t patternLength, Action* action) {
+
+	int32_t effectiveLength = modelStack->getLoopLength();
+	if (patternLength < 1 || effectiveLength < 1) {
+		return false;
+	}
+
+	// Snapshots the notes as they were, if there were any
+	Error error = clearArea(0, effectiveLength, modelStack, action, effectiveLength);
+	if (error != Error::NONE) {
+		return false;
+	}
+
+	if (action) {
+		// In case the row was empty, so clearArea() had nothing to snapshot
+		action->recordNoteArrayChangeIfNotAlreadySnapshotted((InstrumentClip*)modelStack->getTimelineCounter(),
+		                                                     modelStack->noteRowId, &notes, false);
+	}
+
+	int32_t minPos = 0;
+
+	for (int32_t repeatStart = 0; repeatStart < effectiveLength; repeatStart += patternLength) {
+		int32_t repeatEnd = std::min(repeatStart + patternLength, effectiveLength);
+
+		for (int32_t n = 0; n < copiedNoteRow->numNotes; n++) {
+			Note* noteSource = &copiedNoteRow->notes[n];
+
+			if (noteSource->pos < 0) {
+				continue;
+			}
+
+			int32_t newPos = repeatStart + (int32_t)roundf((float)noteSource->pos * scaleFactor);
+
+			// Not overlapping the previous note, and not past the end of this repeat
+			if (newPos < minPos || newPos >= repeatEnd) {
+				continue;
+			}
+
+			int32_t newLength = roundf((float)noteSource->length * scaleFactor);
+			newLength = std::max(newLength, (int32_t)1);
+			newLength = std::min(newLength, repeatEnd - newPos);
+
+			attemptNoteAdd(newPos, newLength, noteSource->velocity, noteSource->probability, noteSource->iterance,
+			               noteSource->fill, modelStack, nullptr);
+
+			minPos = newPos + newLength;
+		}
+	}
+
+	modelStack->getTimelineCounter()->expectEvent();
+	return true;
+}
+
 void NoteRow::giveMidiCommandsToDrum() {
 	// Prior to V2.0, NoteRows had MIDI sound / mute commands. Now this belongs to the Drum, so copy that over
 	if (muteMIDICommand.containsSomething()) {

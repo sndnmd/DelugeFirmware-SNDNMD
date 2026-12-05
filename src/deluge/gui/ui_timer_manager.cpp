@@ -253,6 +253,10 @@ void UITimerManager::routine() {
 					}
 					break;
 
+				case TimerName::KEYBOARD_STRUM:
+					keyboardScreen.strumTimerCallback();
+					break;
+
 				case TimerName::SYSEX_DISPLAY:
 					HIDSysex::sendDisplayIfChanged();
 					break;
