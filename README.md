@@ -1,5 +1,10 @@
 # Deluge Community Firmware
 
+## This fork: SNDNMD
+This is a personal build of the community firmware (`release/1.3`) with five additions: an arranger loop with A and B markers, a second loop with its own song FX and fades, Fugue (three layers that vary a pattern, with one press), chord strum for keyboard view, and pattern roll for kit rows. All of them are off until switched on. How to use them: [docs/sndnmd_features.md](docs/sndnmd_features.md).
+
+Everything below is the community firmware's own text.
+
 ## Dear Deluge owners
 If you want to start using the community firmware please visit https://delugecommunity.com/ for all relevant details.
 
