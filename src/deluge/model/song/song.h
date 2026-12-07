@@ -275,6 +275,11 @@ public:
 	int32_t arrangerLoop2FxFadeLastWritten[kNumArrangerLoop2FxParams];
 	uint32_t arrangerLoop2FxFadeParamsGrabbed = 0; // Bit per param whose knob got turned during the fade
 
+	// Fugue: the track its layers were made from last, and the tracks they were put on. Kept here so that they go when
+	// the song goes. Not saved.
+	Output* fugueSourceOutput = nullptr;
+	Output* fugueLayerOutputs[3] = {};
+
 	MIDIInstrument* hibernatingMIDIInstrument;
 
 	bool outputClipInstanceListIsCurrentlyInvalid; // Set to true during scenarios like replaceInstrument(), to warn
@@ -383,7 +388,7 @@ public:
 	void setArrangerLoopPoints(int32_t lane, int32_t start, int32_t end);
 	bool isArrangerLoopOn(int32_t lane) { return lane ? arrangerLoop2On : arrangerLoopOn; }
 	void setArrangerLoopOn(int32_t lane, bool on);
-	void setArrangerLoop2FxEngaged(bool engage);
+	void setArrangerLoop2FxEngaged(bool engage, bool forgetUndoSteps = true);
 	void resetArrangerLoop2Fx();
 	void beginArrangerLoop2FxFade();
 	void setArrangerLoop2FxFadeAmount(int32_t amount);

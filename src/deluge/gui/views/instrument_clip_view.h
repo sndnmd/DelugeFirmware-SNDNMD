@@ -70,7 +70,7 @@ static constexpr const char* PATTERN_FILE_VERSION = "0.0.1";
 enum class NudgeMode { QUANTIZE, QUANTIZE_ALL };
 
 // Pattern roll
-constexpr int32_t kPatternRollPoolNameSize = 48; // Longest pool folder name the menu lists, with its terminator
+constexpr int32_t kPatternRollPoolNameSize = 48; // Longest pool folder name there can be, with its terminator
 constexpr int32_t kPatternRollMaxPools = 48;
 enum class PatternRollRows {
 	HELD_OR_SELECTED, // Rows whose audition pads are held, or else the selected drum
@@ -105,7 +105,8 @@ public:
 	void patternRollFromMenu(int32_t offset, bool allRows);
 	void patternRollDo(int32_t offset, PatternRollRows rows, bool fromMenu);
 	void patternRollChoosePool(int32_t offset);
-	int32_t patternRollListPools(char names[][kPatternRollPoolNameSize], int32_t maxPools);
+	int32_t patternRollListPools();
+	char const* patternRollPoolName(int32_t index);
 	int32_t patternRollGetRows(int32_t* noteRowIds, bool selectedDrumOnly);
 	bool patternRollPickFile(Drum* drum, char const* dirPath, FilePointer* filePointer);
 	void patternRollShowName(char const* name);

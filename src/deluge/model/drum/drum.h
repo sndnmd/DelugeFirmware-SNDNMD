@@ -50,7 +50,7 @@ public:
 	Kit* kit;
 
 	// Pattern roll: the folder inside PATTERNS/RHYTHMIC/DRUM this drum's patterns are rolled from, and the file
-	// rolled last. Held for the session, not saved.
+	// rolled last. The pool is saved with the drum, the file isn't.
 	std::string patternRollPool;
 	std::string patternRollLastFile;
 

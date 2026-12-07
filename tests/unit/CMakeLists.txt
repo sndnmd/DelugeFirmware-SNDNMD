@@ -84,6 +84,7 @@ add_executable(UnitTests
         value_scaling_tests.cpp
         clip_iterator_tests.cpp
         function_tests.cpp
+        fugue_tests.cpp
         volume_param_gain_tests.cpp
         db_shift_tests.cpp
         sync_tests.cpp
@@ -95,6 +96,7 @@ add_executable(UnitTests
         encoder_acceleration_tests.cpp
         rgb_tests.cpp
         notes_state_tests.cpp
+        strum_tests.cpp
         iterance_migration_tests.cpp
         waveform_peak_math_tests.cpp
         midi_queue_tests.cpp

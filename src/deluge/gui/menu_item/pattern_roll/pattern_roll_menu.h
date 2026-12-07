@@ -55,10 +55,7 @@ public:
 
 	void beginSession(MenuItem* navigatedBackwardFrom) override {
 		// The folders are read from the card each time the item is entered
-		int32_t found = instrumentClipView.patternRollListPools(names, kPatternRollMaxPools);
-		if (found >= 0) {
-			numPools = found;
-		}
+		instrumentClipView.patternRollListPools();
 		Selection::beginSession(navigatedBackwardFrom);
 	}
 
@@ -66,8 +63,9 @@ public:
 		int32_t value = 0; // "None"
 		Drum* drum = getDrum();
 		if (drum != nullptr) {
-			for (int32_t i = 0; i < numPools; i++) {
-				if (!strcasecmp(names[i], drum->patternRollPool.c_str())) {
+			char const* name;
+			for (int32_t i = 0; (name = instrumentClipView.patternRollPoolName(i)) != nullptr; i++) {
+				if (!strcasecmp(name, drum->patternRollPool.c_str())) {
 					value = i + 1;
 					break;
 				}
@@ -82,8 +80,9 @@ public:
 			return;
 		}
 		int32_t value = this->getValue();
-		if (value >= 1 && value <= numPools) {
-			drum->patternRollPool = names[value - 1];
+		char const* name = (value >= 1) ? instrumentClipView.patternRollPoolName(value - 1) : nullptr;
+		if (name != nullptr) {
+			drum->patternRollPool = name;
 		}
 		else {
 			drum->patternRollPool.clear();
@@ -94,8 +93,9 @@ public:
 	deluge::vector<std::string_view> getOptions(OptType optType) override {
 		(void)optType;
 		deluge::vector<std::string_view> options{l10n::getView(l10n::String::STRING_FOR_NONE)};
-		for (int32_t i = 0; i < numPools; i++) {
-			options.push_back(names[i]);
+		char const* name;
+		for (int32_t i = 0; (name = instrumentClipView.patternRollPoolName(i)) != nullptr; i++) {
+			options.push_back(name);
 		}
 		return options;
 	}
@@ -105,9 +105,6 @@ private:
 		Kit* kit = getCurrentKit();
 		return (kit != nullptr) ? kit->selectedDrum : nullptr;
 	}
-
-	char names[kPatternRollMaxPools][kPatternRollPoolNameSize]{};
-	int32_t numPools = 0;
 };
 
 /// An action: pressing SELECT on it rolls (direction 1) or steps back one roll (direction -1). Nothing is entered, so

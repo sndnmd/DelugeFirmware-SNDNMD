@@ -47,6 +47,10 @@ Drum::Drum(DrumType newType) : type(newType), arpeggiator(), arpSettings() {
 void Drum::writeDrumTagsToFile(Serializer& writer) {
 	// Called by subclasses to handle all the shared tags (except for MIDI commands).
 	writer.writeAttribute("name", drumName.c_str());
+	// Only once a pool has been chosen, so other files stay as they were. Firmware without pattern roll skips it.
+	if (!patternRollPool.empty()) {
+		writer.writeAttribute("patternRollPool", patternRollPool.c_str());
+	}
 }
 
 void Drum::writeMIDICommandsToFile(Serializer& writer) {
@@ -58,6 +62,15 @@ bool Drum::readDrumTagFromFile(Deserializer& reader, char const* tagName) {
 	if (!strcmp(tagName, "name")) {
 		reader.readTagOrAttributeValueString(drumName);
 		reader.exitTag("name");
+	}
+	else if (!strcmp(tagName, "patternRollPool")) {
+		reader.readTagOrAttributeValueString(patternRollPool);
+		// It becomes part of a path on the card, so it has to be a plain folder name
+		char const* pool = patternRollPool.c_str();
+		if (strlen(pool) >= kPatternRollPoolNameSize || pool[0] == '.' || strpbrk(pool, "/\\") != nullptr) {
+			patternRollPool.clear();
+		}
+		reader.exitTag("patternRollPool");
 	}
 	else if (!strcmp(tagName, "midiMuteCommand")) {
 		muteMIDICommand.readNoteFromFile(reader);

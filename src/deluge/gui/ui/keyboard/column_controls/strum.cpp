@@ -94,6 +94,22 @@ void StrumSettings::adjustVelocityRamp(int32_t offset) {
 	velocityRamp = std::clamp<int32_t>(velocityRamp + offset * 10, -100, 100);
 }
 
+void StrumSettings::adjustSpeedCurve(int32_t offset) {
+	speedCurve = std::clamp<int32_t>(speedCurve + offset * 10, -100, 100);
+}
+
+void StrumSettings::adjustHold(int32_t offset) {
+	hold = std::clamp<int32_t>(hold + offset, -kStrumHoldSteps, kStrumHoldSteps);
+}
+
+uint32_t StrumSettings::getRingOnSamples() const {
+	return (hold > 0) ? (strumHoldMs(hold) * kSampleRate) / 1000 : 0;
+}
+
+uint32_t StrumSettings::getFixedLengthSamples() const {
+	return (hold < 0) ? (strumHoldMs(hold) * kSampleRate) / 1000 : 0;
+}
+
 uint8_t StrumSettings::getRampedVelocity(uint8_t velocity, int32_t position, int32_t numNotes) const {
 	if (velocityRamp == 0 || numNotes < 2) {
 		return velocity;
@@ -213,11 +229,25 @@ bool StrumColumn::handleVerticalEncoder(int8_t pad, int32_t offset) {
 	}
 	StrumSettings& settings = currentStrumSettings();
 
-	// Hold a direction pad + turn: velocity ramp across the strum
+	// Hold a direction pad + turn: the velocity ramp across the strum, its speed curve or the hold - whichever the
+	// last press of the encoder moved to
 	if (pad >= kPadFirstDirection) {
-		settings.adjustVelocityRamp(offset);
+		switch (settings.adjust) {
+		case StrumAdjust::SPEED_CURVE:
+			settings.adjustSpeedCurve(offset);
+			showSpeedCurvePopup(settings);
+			break;
+		case StrumAdjust::HOLD:
+			settings.adjustHold(offset);
+			showHoldPopup(settings);
+			break;
+		case StrumAdjust::VELOCITY_RAMP:
+		default:
+			settings.adjustVelocityRamp(offset);
+			showVelocityRampPopup(settings);
+			break;
+		}
 		adjustedDuringPress_ = true;
-		showVelocityRampPopup(settings);
 		return true;
 	}
 
@@ -233,6 +263,46 @@ bool StrumColumn::handleVerticalEncoder(int8_t pad, int32_t offset) {
 	showSpeedPopup(settings, step);
 	return true;
 };
+
+bool StrumColumn::handleVerticalEncoderPress(int8_t pad) {
+	if (pad < kPadFirstDirection) {
+		return false;
+	}
+	// Hold a direction pad + press: move on to the next of the three things turning adjusts
+	StrumSettings& settings = currentStrumSettings();
+	char const* name7SEG;
+	switch (settings.adjust) {
+	case StrumAdjust::VELOCITY_RAMP:
+		settings.adjust = StrumAdjust::SPEED_CURVE;
+		name7SEG = "CURV";
+		break;
+	case StrumAdjust::SPEED_CURVE:
+		settings.adjust = StrumAdjust::HOLD;
+		name7SEG = "HOLD";
+		break;
+	case StrumAdjust::HOLD:
+	default:
+		settings.adjust = StrumAdjust::VELOCITY_RAMP;
+		name7SEG = "RAMP";
+		break;
+	}
+
+	// The OLED has room for the name and the value; the 7-segment display shows the name now and the value on turning
+	if (display->have7SEG()) {
+		display->displayPopup(name7SEG);
+	}
+	else if (settings.adjust == StrumAdjust::SPEED_CURVE) {
+		showSpeedCurvePopup(settings);
+	}
+	else if (settings.adjust == StrumAdjust::HOLD) {
+		showHoldPopup(settings);
+	}
+	else {
+		showVelocityRampPopup(settings);
+	}
+	adjustedDuringPress_ = true; // The pad stays selected when let go, as after turning
+	return true;
+}
 
 void StrumColumn::handleLeavingColumn(ModelStackWithTimelineCounter* modelStackWithTimelineCounter,
                                       KeyboardLayout* layout) {
@@ -327,6 +397,51 @@ void StrumColumn::showVelocityRampPopup(const StrumSettings& settings) {
 	}
 	else {
 		buffer.appendInt(settings.velocityRamp);
+	}
+	display->displayPopup(buffer.c_str());
+}
+
+void StrumColumn::showSpeedCurvePopup(const StrumSettings& settings) {
+	DEF_STACK_STRING_BUF(buffer, 30);
+	if (display->haveOLED()) {
+		buffer.append("Strum curve ");
+		if (settings.speedCurve > 0) {
+			buffer.append("+");
+		}
+		buffer.appendInt(settings.speedCurve);
+		buffer.append("%");
+	}
+	else {
+		buffer.appendInt(settings.speedCurve);
+	}
+	display->displayPopup(buffer.c_str());
+}
+
+void StrumColumn::showHoldPopup(const StrumSettings& settings) {
+	DEF_STACK_STRING_BUF(buffer, 30);
+	int32_t ms = strumHoldMs(settings.hold);
+	if (display->haveOLED()) {
+		if (settings.hold == 0) {
+			buffer.append("Strum hold off");
+		}
+		else {
+			// Above 0 the notes ring on after the chord is let go; below 0 they are shorter than it is held
+			buffer.append((settings.hold > 0) ? "Strum hold " : "Strum short ");
+			buffer.appendInt(ms);
+			buffer.append(" ms");
+		}
+	}
+	else if (settings.hold == 0) {
+		buffer.append("OFF");
+	}
+	else {
+		// In seconds, to fit four digits with the sign: "0.50", "-0.50", "-2.00"
+		if (settings.hold < 0) {
+			buffer.append("-");
+		}
+		buffer.appendInt(ms / 1000);
+		buffer.append(".");
+		buffer.appendInt((ms % 1000) / 10, 2);
 	}
 	display->displayPopup(buffer.c_str());
 }

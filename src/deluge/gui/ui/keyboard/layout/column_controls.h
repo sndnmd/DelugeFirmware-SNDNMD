@@ -56,6 +56,7 @@ public:
 	// in a child, call verticalEncoderHandledByColumns and ignore the encoder input if it returns
 	// true
 	void handleVerticalEncoder(int32_t offset) override;
+	bool handleVerticalEncoderPress() override;
 
 	// in a child, call horizontalEncoderHandledByColumns and ignore the encoder input if it returns
 	// true

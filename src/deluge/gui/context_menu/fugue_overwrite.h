@@ -19,7 +19,7 @@
 
 namespace deluge::gui::context_menu {
 
-/// "Overwrite?" - shown when applying a Fugue would replace notes in a clip that already has some
+/// "Overwrite?" - shown when a Fugue roll would replace notes in a clip that already has some
 class FugueOverwrite final : public ContextMenu {
 public:
 	FugueOverwrite() = default;

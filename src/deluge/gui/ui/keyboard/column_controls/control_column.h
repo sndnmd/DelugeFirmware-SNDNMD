@@ -33,6 +33,8 @@ class ControlColumn {
 public:
 	virtual void renderColumn(RGB image[][kDisplayWidth + kSideBarWidth], int32_t column, KeyboardLayout* layout) = 0;
 	virtual bool handleVerticalEncoder(int8_t pad, int32_t offset) = 0;
+	/// The vertical encoder was pressed while this pad of the column was held. Returns whether that did anything.
+	virtual bool handleVerticalEncoderPress(int8_t /*pad*/) { return false; }
 	virtual void handleLeavingColumn(ModelStackWithTimelineCounter* modelStackWithTimelineCounter,
 	                                 KeyboardLayout* layout) = 0;
 	virtual void handlePad(ModelStackWithTimelineCounter* modelStackWithTimelineCounter, PressedPad pad,

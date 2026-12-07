@@ -41,8 +41,8 @@ std::span<char const*> FugueOverwrite::getOptions() {
 }
 
 bool FugueOverwrite::acceptCurrentOption() {
-	deluge::fugue::fugue.apply(true);
-	return false; // Close this menu either way; apply() has shown what happened
+	deluge::fugue::fugue.confirmOverwrite();
+	return false; // Close this menu either way; the roll has shown what happened
 }
 
 } // namespace deluge::gui::context_menu

@@ -2228,9 +2228,12 @@ ActionResult InstrumentClipView::potentiallyRandomizeDrumSample(Kit* kit, Drum* 
 static constexpr const char* kPatternRollFolder = "PATTERNS/RHYTHMIC/DRUM";
 static const uint32_t patternRollUIModes[] = {UI_MODE_HOLDING_LOAD_BUTTON, UI_MODE_AUDITIONING, 0};
 
-// Not on the stack and not "String", to stay clear of malloc while going through a directory
-static char patternRollName[256];
-static char patternRollWrapName[256];
+// The file rolled last. Not on the stack and not "String", to stay clear of malloc while going through a directory
+PLACE_SDRAM_BSS static char patternRollName[256];
+
+// The pool folders in alphabetical order, as patternRollListPools() last found them
+PLACE_SDRAM_BSS static char patternRollPools[kPatternRollMaxPools][kPatternRollPoolNameSize];
+static int32_t patternRollNumPools = 0;
 
 static void patternRollCopyName(char* dest, char const* source) {
 	strncpy(dest, source, 255);
@@ -2307,57 +2310,45 @@ void InstrumentClipView::patternRollChoosePool(int32_t offset) {
 		return;
 	}
 
-	InstrumentClip* clip = getCurrentInstrumentClip();
-	Drum* firstDrum = clip->noteRows.getElement(noteRowIds[0])->drum;
-	char const* current = firstDrum->patternRollPool.c_str();
-	bool haveCurrent = (current[0] != 0);
-	bool forward = (offset >= 0);
-
-	char const* noPools[2] = {"NONE", "No pattern pools"};
-
-	staticDIR = D_TRY_CATCH(FatFS::Directory::open(kPatternRollFolder), error, {
+	int32_t numPools = patternRollListPools();
+	if (numPools == 0) {
+		char const* noPools[2] = {"NONE", "No pattern pools"};
 		display->displayPopup(noPools);
 		return;
-	});
-
-	// One pass: find the current pool's neighbour in that direction, and the folder to wrap around to
-	patternRollName[0] = 0;
-	patternRollWrapName[0] = 0;
-	while (f_readdir(&staticDIR.inner(), &staticFNO) == FR_OK && staticFNO.fname[0] != 0) {
-		audioFileManager.loadAnyEnqueuedClusters();
-		if (!(staticFNO.fattrib & AM_DIR) || staticFNO.fname[0] == '.') {
-			continue;
-		}
-
-		int32_t toWrap = patternRollWrapName[0] ? strcasecmp(staticFNO.fname, patternRollWrapName) : (forward ? -1 : 1);
-		if (forward ? (toWrap < 0) : (toWrap > 0)) {
-			patternRollCopyName(patternRollWrapName, staticFNO.fname);
-		}
-
-		if (haveCurrent) {
-			int32_t toCurrent = strcasecmp(staticFNO.fname, current);
-			if (forward ? (toCurrent > 0) : (toCurrent < 0)) {
-				int32_t toBest = patternRollName[0] ? strcasecmp(staticFNO.fname, patternRollName) : (forward ? -1 : 1);
-				if (forward ? (toBest < 0) : (toBest > 0)) {
-					patternRollCopyName(patternRollName, staticFNO.fname);
-				}
-			}
-		}
 	}
 
-	char const* chosen = patternRollName[0] ? patternRollName : patternRollWrapName;
-	if (chosen[0] == 0) {
-		display->displayPopup(noPools);
-		return;
+	InstrumentClip* clip = getCurrentInstrumentClip();
+	char const* current = clip->noteRows.getElement(noteRowIds[0])->drum->patternRollPool.c_str();
+
+	// The current pool's neighbour in that direction, wrapping around. Compared by name, so it also works if there's
+	// no pool yet or the current one is no longer on the card.
+	int32_t chosen;
+	if (offset >= 0) {
+		chosen = 0;
+		while (chosen < numPools && strcasecmp(patternRollPools[chosen], current) <= 0) {
+			chosen++;
+		}
+		if (chosen == numPools) {
+			chosen = 0;
+		}
+	}
+	else {
+		chosen = numPools - 1;
+		while (chosen >= 0 && strcasecmp(patternRollPools[chosen], current) >= 0) {
+			chosen--;
+		}
+		if (chosen < 0) {
+			chosen = numPools - 1;
+		}
 	}
 
 	for (int32_t r = 0; r < numRows; r++) {
 		Drum* drum = clip->noteRows.getElement(noteRowIds[r])->drum;
-		drum->patternRollPool = chosen;
+		drum->patternRollPool = patternRollPools[chosen];
 		drum->patternRollLastFile.clear();
 	}
 
-	patternRollShowName(chosen);
+	patternRollShowName(patternRollPools[chosen]);
 }
 
 /// Picks a random pattern file from dirPath: its name into patternRollName, where it is on the card into filePointer.
@@ -2411,29 +2402,38 @@ void InstrumentClipView::patternRollFromMenu(int32_t offset, bool allRows) {
 	patternRollDo(offset, allRows ? PatternRollRows::ALL_WITH_POOL : PatternRollRows::SELECTED_DRUM, true);
 }
 
-/// Fills names with the pool folders in alphabetical order. Returns how many, or -1 if the card can't be read now.
-int32_t InstrumentClipView::patternRollListPools(char names[][kPatternRollPoolNameSize], int32_t maxPools) {
+/// Reads the pool folders from the card into the list, in alphabetical order, and returns how many there are. The
+/// one reader for the gesture and the menu. If the card can't be read right now, the list stays as it was.
+int32_t InstrumentClipView::patternRollListPools() {
 	if (sdRoutineLock) {
-		return -1;
+		return patternRollNumPools;
 	}
+	patternRollNumPools = 0;
 	staticDIR = D_TRY_CATCH(FatFS::Directory::open(kPatternRollFolder), error, { return 0; });
 
 	int32_t numPools = 0;
-	while (numPools < maxPools && f_readdir(&staticDIR.inner(), &staticFNO) == FR_OK && staticFNO.fname[0] != 0) {
+	while (numPools < kPatternRollMaxPools && f_readdir(&staticDIR.inner(), &staticFNO) == FR_OK
+	       && staticFNO.fname[0] != 0) {
 		audioFileManager.loadAnyEnqueuedClusters();
 		if (!(staticFNO.fattrib & AM_DIR) || staticFNO.fname[0] == '.'
 		    || strlen(staticFNO.fname) >= kPatternRollPoolNameSize) {
 			continue;
 		}
 		int32_t i = numPools;
-		while (i > 0 && strcasecmp(staticFNO.fname, names[i - 1]) < 0) {
-			strcpy(names[i], names[i - 1]);
+		while (i > 0 && strcasecmp(staticFNO.fname, patternRollPools[i - 1]) < 0) {
+			strcpy(patternRollPools[i], patternRollPools[i - 1]);
 			i--;
 		}
-		strcpy(names[i], staticFNO.fname);
+		strcpy(patternRollPools[i], staticFNO.fname);
 		numPools++;
 	}
+	patternRollNumPools = numPools;
 	return numPools;
+}
+
+/// A name from that list, or nullptr past its end
+char const* InstrumentClipView::patternRollPoolName(int32_t index) {
+	return (index < patternRollNumPools) ? patternRollPools[index] : nullptr;
 }
 
 /// Says what a roll did. A popup, except on 7SEG for a name (which has to scroll) and for anything from the menu:
@@ -2482,6 +2482,13 @@ void InstrumentClipView::patternRollDo(int32_t offset, PatternRollRows rows, boo
 	// a 16th-note is 24 ticks, so the pattern keeps its own length whatever the zoom.
 	float scaleFactor = (float)currentSong->getSixteenthNoteLength() / 24.0f;
 
+	// The file reader fills the note clipboard. Put what copy and paste hold aside while rolling.
+	CopiedNoteRow* clipboardNoteRows = firstCopiedNoteRow;
+	int32_t clipboardScreenWidth = copiedScreenWidth;
+	ScaleType clipboardScaleType = copiedScaleType;
+	int16_t clipboardYNoteOfBottomRow = copiedYNoteOfBottomRow;
+	firstCopiedNoteRow = nullptr;
+
 	Action* action = nullptr;
 	int32_t rowsRolled = 0;
 	bool noPool = allRows; // Until a row with a pool turns up
@@ -2523,7 +2530,8 @@ void InstrumentClipView::patternRollDo(int32_t offset, PatternRollRows rows, boo
 			continue;
 		}
 
-		// Just reads the file into the copied note rows
+		// Just reads the file into the copied note rows. A file that doesn't give its width counts as empty.
+		copiedScreenWidth = 0;
 		error = StorageManager::loadPatternFile(&filePointer, nullptr, true, true, false, true, true);
 		if (error != Error::NONE) {
 			display->displayError(error);
@@ -2558,6 +2566,13 @@ void InstrumentClipView::patternRollDo(int32_t offset, PatternRollRows rows, boo
 	if (action != nullptr) {
 		actionLogger.closeAction(ActionType::PATTERN_PASTE);
 	}
+
+	// The clipboard back as it was
+	deleteCopiedNoteRows();
+	firstCopiedNoteRow = clipboardNoteRows;
+	copiedScreenWidth = clipboardScreenWidth;
+	copiedScaleType = clipboardScaleType;
+	copiedYNoteOfBottomRow = clipboardYNoteOfBottomRow;
 
 	if (rowsRolled != 0) {
 		uiNeedsRendering(this);

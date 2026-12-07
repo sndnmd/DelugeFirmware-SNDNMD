@@ -50,6 +50,9 @@ public:
 	/// Shift state not supplied since that function is already taken
 	virtual void handleVerticalEncoder(int32_t offset) = 0;
 
+	/// The vertical encoder was pressed. Returns whether the layout had a use for that.
+	virtual bool handleVerticalEncoderPress() { return false; }
+
 	/// Will be called with offset 0 to recalculate bounds on clip changes
 	virtual void handleHorizontalEncoder(int32_t offset, bool shiftEnabled,
 	                                     PressedPad presses[kMaxNumKeyboardPadPresses],

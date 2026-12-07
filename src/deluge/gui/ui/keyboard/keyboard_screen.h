@@ -24,6 +24,8 @@
 #include "hid/button.h"
 #include "model/clip/instrument_clip_minder.h"
 #include "model/instrument/instrument.h"
+#include <array>
+#include <bitset>
 
 class ModelStack;
 class Instrument;
@@ -86,11 +88,23 @@ private:
 		uint8_t velocity;
 		int16_t mpeValues[3];
 		uint32_t dueTime; // in audio samples, compared against AudioEngine::audioSampleTimer
+		bool released;    // its chord was let go with a strum hold on: it still comes, and ends at offTime
+		uint32_t offTime;
 	};
-	[[nodiscard]] bool strumIsPending(uint8_t note) const;
+	// Strum hold: notes whose end has been put off - they ring on after their chord was let go, or they are to end
+	// by themselves while it is still held
+	struct StrumOffEntry {
+		Output* output; // what the note sounds on. Looked up among the song's outputs before it is used.
+		uint32_t dueTime;
+		uint8_t note;
+	};
+	[[nodiscard]] StrumQueueEntry* strumFindPending(uint8_t note);
+	[[nodiscard]] bool strumIsPending(uint8_t note) { return strumFindPending(note) != nullptr; }
 	bool strumRemove(uint8_t note);
 	void strumEnqueue(const NoteState& noteState, uint8_t velocity, uint32_t dueTime);
-	void strumClear();
+	void strumScheduleOff(Output* output, uint8_t note, uint32_t dueTime);
+	bool strumCancelOff(Output* output, uint8_t note);
+	void strumDoOff(const StrumOffEntry& entry);
 	void strumArmTimer();
 
 	ClipMinder* toClipMinder() override { return this; }
@@ -115,6 +129,13 @@ private:
 
 	std::array<StrumQueueEntry, kMaxNumActiveNotes> strumQueue{};
 	uint8_t strumQueueCount = 0;
+	// Room for a few chords ringing on at once. If it runs out, the note that has rung longest ends early.
+	std::array<StrumOffEntry, 24> strumOffQueue{};
+	uint8_t strumOffCount = 0;
+	// Of the notes held right now: those that are part of a strummed chord, and those a "short" strum hold has
+	// already ended although their pad is still down
+	std::bitset<256> strumPart;
+	std::bitset<256> strumEndedEarly;
 
 	bool keyboardButtonActive = false;
 	bool keyboardButtonUsed = false;

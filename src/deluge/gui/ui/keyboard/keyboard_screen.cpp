@@ -257,8 +257,13 @@ void KeyboardScreen::updateActiveNotes() {
 		auto& currentNote = currentNotesState.notes[idx];
 		auto& oldNote = lastNotesState.notes[currentToLastIdx[idx]];
 		if (oldNote.activationCount < currentNote.activationCount) {
-			// Retrigger required. (A note still waiting in the strum queue has not started, nothing to stop.)
-			if (!strumIsPending(currentNote.note)) {
+			// Retrigger required. A note still waiting in the strum queue has not started, and one that a "short"
+			// strum hold has ended already is no longer sounding: nothing to stop in either case.
+			if (strumEndedEarly[currentNote.note]) {
+				strumEndedEarly[currentNote.note] = false;
+			}
+			else if (!strumIsPending(currentNote.note)) {
+				strumCancelOff(activeInstrument, currentNote.note);
 				noteOff(*modelStack, *activeInstrument, clipIsActiveOnInstrument, currentNote.note);
 			}
 		}
@@ -267,12 +272,19 @@ void KeyboardScreen::updateActiveNotes() {
 	// Strum: if a strum column has a speed set and more than one note starts in this pass (a chord), the first
 	// note starts now and each further one a gap later, in pitch order. strumDelay holds the delay per note
 	// in audio samples; 0 means "now". strumVelocity holds the velocity per note after the strum's velocity ramp.
+	// strumFixedLength and strumRingOn are the two sides of the strum's hold setting: notes of a strummed chord end
+	// by themselves that long after their start, or ring on that long after the chord is let go. 0 means "no".
 	std::array<uint32_t, kMaxNumActiveNotes> strumDelay{};
 	std::array<uint8_t, kMaxNumActiveNotes> strumVelocity{};
+	std::array<bool, kMaxNumActiveNotes> inStrum{};
+	uint32_t strumFixedLength = 0;
+	uint32_t strumRingOn = 0;
 	if (activeInstrument->type != OutputType::KIT) {
 		controls::StrumSettings& strum = getCurrentInstrumentClip()->keyboardState.columnControl.strum;
 		uint32_t gapSamples = strum.getGapSamples();
 		if (gapSamples != 0) {
+			strumFixedLength = strum.getFixedLengthSamples();
+			strumRingOn = strum.getRingOnSamples();
 			std::array<uint8_t, kMaxNumActiveNotes> starting{};
 			uint8_t numStarting = 0;
 			for (uint8_t idx = 0; idx < currentNotesState.count; ++idx) {
@@ -290,7 +302,8 @@ void KeyboardScreen::updateActiveNotes() {
 				bool downwards = strum.takeNextDirectionIsDown();
 				for (uint8_t position = 0; position < numStarting; ++position) {
 					uint8_t idx = starting[downwards ? (numStarting - 1 - position) : position];
-					strumDelay[idx] = position * gapSamples;
+					inStrum[idx] = true;
+					strumDelay[idx] = strum.getNoteDelay(gapSamples, position, numStarting);
 					strumVelocity[idx] =
 					    strum.getRampedVelocity(currentNotesState.notes[idx].velocity, position, numStarting);
 				}
@@ -340,6 +353,12 @@ void KeyboardScreen::updateActiveNotes() {
 		// Part of a strummed chord: the strum's velocity ramp applies, also to the note that starts right now
 		uint8_t noteVelocity = (strumVelocity[idx] != 0) ? strumVelocity[idx] : currentNotesState.notes[idx].velocity;
 		strumRemove(newNote); // in case it was still waiting from an earlier chord
+		// Still ringing on from an earlier chord: it starts afresh
+		if (strumCancelOff(activeInstrument, newNote)) {
+			noteOff(*modelStack, *activeInstrument, clipIsActiveOnInstrument, newNote);
+		}
+		strumPart[newNote] = inStrum[idx];
+		strumEndedEarly[newNote] = false;
 		if (strumDelayed) {
 			// Sounded and recorded later, by strumTimerCallback()
 			strumEnqueue(newNoteState, strumVelocity[idx], AudioEngine::audioSampleTimer + strumDelay[idx]);
@@ -350,6 +369,10 @@ void KeyboardScreen::updateActiveNotes() {
 		else {
 			((MelodicInstrument*)activeInstrument)
 			    ->beginAuditioningForNote(modelStack, newNote, noteVelocity, currentNotesState.notes[idx].mpeValues);
+			// A "short" strum hold ends the note by itself
+			if (inStrum[idx] && strumFixedLength != 0) {
+				strumScheduleOff(activeInstrument, newNote, AudioEngine::audioSampleTimer + strumFixedLength);
+			}
 		}
 
 		// Post sound logic for non-retrigger events
@@ -374,17 +397,56 @@ void KeyboardScreen::updateActiveNotes() {
 	}
 
 	// Handle removed notes
+	//
+	// With a strum hold above 0, the notes of a strummed chord ring on after it is let go, those still waiting for
+	// their turn in the strum still come, and all of them end together: the hold time after the last one has started.
+	uint32_t strumOffTime = 0;
+	if (strumRingOn != 0) {
+		int32_t lastStart = 0; // counted from now
+		for (uint8_t idx = 0; idx < lastNotesState.count; ++idx) {
+			uint8_t oldNote = lastNotesState.notes[idx].note;
+			StrumQueueEntry* pending = currentNotesState.noteEnabled(oldNote) ? nullptr : strumFindPending(oldNote);
+			if (pending != nullptr) {
+				lastStart = std::max(lastStart, static_cast<int32_t>(pending->dueTime - AudioEngine::audioSampleTimer));
+			}
+		}
+		strumOffTime = AudioEngine::audioSampleTimer + lastStart + strumRingOn;
+	}
+
 	for (uint8_t idx = 0; idx < lastNotesState.count; ++idx) {
 		uint8_t oldNote = lastNotesState.notes[idx].note;
 		if (currentNotesState.noteEnabled(oldNote)) {
 			continue;
 		} // Note is still enabled
 
+		bool wasStrummed = strumPart[oldNote];
+		strumPart[oldNote] = false;
+
+		// A "short" strum hold has ended it already
+		if (strumEndedEarly[oldNote]) {
+			strumEndedEarly[oldNote] = false;
+			continue;
+		}
+
+		// Strum hold: it rings on, or still comes if its turn in the strum is yet to come
+		if (wasStrummed && strumRingOn != 0) {
+			StrumQueueEntry* pending = strumFindPending(oldNote);
+			if (pending != nullptr) {
+				pending->released = true;
+				pending->offTime = strumOffTime;
+			}
+			else {
+				strumScheduleOff(activeInstrument, oldNote, strumOffTime);
+			}
+			continue;
+		}
+
 		// Let go before its turn in the strum came: it never started, so there is nothing to stop
 		if (strumRemove(oldNote)) {
 			continue;
 		}
 
+		strumCancelOff(activeInstrument, oldNote); // in case a "short" strum hold was about to end it
 		noteOff(*modelStack, *activeInstrument, clipIsActiveOnInstrument, oldNote);
 	}
 
@@ -441,13 +503,13 @@ void KeyboardScreen::recordNoteOn(ModelStack* modelStack, Instrument* activeInst
 	}
 }
 
-bool KeyboardScreen::strumIsPending(uint8_t note) const {
+KeyboardScreen::StrumQueueEntry* KeyboardScreen::strumFindPending(uint8_t note) {
 	for (uint8_t i = 0; i < strumQueueCount; ++i) {
 		if (strumQueue[i].note == note) {
-			return true;
+			return &strumQueue[i];
 		}
 	}
-	return false;
+	return nullptr;
 }
 
 /// Takes a note out of the strum queue. Returns whether it was in there.
@@ -473,16 +535,87 @@ void KeyboardScreen::strumEnqueue(const NoteState& noteState, uint8_t velocity, 
 	entry.velocity = velocity;
 	memcpy(entry.mpeValues, noteState.mpeValues, sizeof(entry.mpeValues));
 	entry.dueTime = dueTime;
+	entry.released = false;
+	entry.offTime = 0;
 }
 
-void KeyboardScreen::strumClear() {
-	strumQueueCount = 0;
-	uiTimerManager.unsetTimer(TimerName::KEYBOARD_STRUM);
+/// Puts off the end of a sounding note until dueTime. A note that is waiting for its end already just gets the new
+/// time.
+void KeyboardScreen::strumScheduleOff(Output* output, uint8_t note, uint32_t dueTime) {
+	for (uint8_t i = 0; i < strumOffCount; ++i) {
+		if (strumOffQueue[i].note == note && strumOffQueue[i].output == output) {
+			strumOffQueue[i].dueTime = dueTime;
+			return;
+		}
+	}
+	if (strumOffCount >= strumOffQueue.size()) {
+		// No room left: the note that has been waiting longest ends right now
+		StrumOffEntry oldest = strumOffQueue[0];
+		strumCancelOff(oldest.output, oldest.note);
+		strumDoOff(oldest);
+	}
+	strumOffQueue[strumOffCount++] = {output, dueTime, note};
+}
+
+/// Takes a note out of the list of put-off ends, without ending it. Returns whether it was in there.
+bool KeyboardScreen::strumCancelOff(Output* output, uint8_t note) {
+	for (uint8_t i = 0; i < strumOffCount; ++i) {
+		if (strumOffQueue[i].note == note && strumOffQueue[i].output == output) {
+			for (uint8_t j = i + 1; j < strumOffCount; ++j) {
+				strumOffQueue[j - 1] = strumOffQueue[j];
+			}
+			strumOffCount--;
+			return true;
+		}
+	}
+	return false;
+}
+
+/// Ends a note whose end was put off. By now the user may be anywhere: on another clip, in another view, or the
+/// instrument may be gone - so nothing is taken for granted here.
+void KeyboardScreen::strumDoOff(const StrumOffEntry& entry) {
+	// Is what the note was played on still in the song? If not, its notes went with it.
+	Output* output = (currentSong != nullptr) ? currentSong->firstOutput : nullptr;
+	while (output != nullptr && output != entry.output) {
+		output = output->next;
+	}
+	if (output == nullptr
+	    || (output->type != OutputType::SYNTH && output->type != OutputType::MIDI_OUT
+	        && output->type != OutputType::CV)) {
+		return;
+	}
+	auto* instrument = static_cast<MelodicInstrument*>(output);
+	if (!instrument->isNoteAuditioning(entry.note)) {
+		return; // Something else has ended it already
+	}
+
+	char modelStackMemory[MODEL_STACK_MAX_SIZE];
+	ModelStack* modelStack = setupModelStackWithSong(modelStackMemory, currentSong);
+
+	// Still on the keyboard it was played on: end it the way a released pad does, which also records the note's end
+	if (getRootUI() == this && getCurrentInstrument() == instrument) {
+		bool clipIsActiveOnInstrument = makeCurrentClipActiveOnInstrumentIfPossible(modelStack);
+		noteOff(*modelStack, *instrument, clipIsActiveOnInstrument, entry.note);
+		if (currentNotesState.noteEnabled(entry.note)) {
+			strumEndedEarly[entry.note] = true; // Its pad is still down: nothing left to stop when that is let go
+		}
+		return;
+	}
+
+	// Elsewhere by now. Same check as noteOff() makes: leave the note alone if the sequence is playing it.
+	auto* activeClip = static_cast<InstrumentClip*>(instrument->getActiveClip());
+	if (activeClip != nullptr) {
+		NoteRow* noteRow = activeClip->getNoteRowForYNote(entry.note);
+		if (noteRow != nullptr && noteRow->sequenced) {
+			return;
+		}
+	}
+	instrument->endAuditioningForNote(modelStack, entry.note);
 }
 
 /// (Re)starts the timer for the queued note that is due first
 void KeyboardScreen::strumArmTimer() {
-	if (strumQueueCount == 0) {
+	if (strumQueueCount == 0 && strumOffCount == 0) {
 		if (uiTimerManager.isTimerSet(TimerName::KEYBOARD_STRUM)) {
 			uiTimerManager.unsetTimer(TimerName::KEYBOARD_STRUM);
 		}
@@ -493,59 +626,87 @@ void KeyboardScreen::strumArmTimer() {
 		int32_t timeTil = static_cast<int32_t>(strumQueue[i].dueTime - AudioEngine::audioSampleTimer);
 		soonest = std::min(soonest, timeTil);
 	}
+	for (uint8_t i = 0; i < strumOffCount; ++i) {
+		int32_t timeTil = static_cast<int32_t>(strumOffQueue[i].dueTime - AudioEngine::audioSampleTimer);
+		soonest = std::min(soonest, timeTil);
+	}
 	uiTimerManager.setTimerSamples(TimerName::KEYBOARD_STRUM, std::max<int32_t>(soonest, 1));
 }
 
 void KeyboardScreen::strumTimerCallback() {
-	if (strumQueueCount == 0) {
+	if (strumQueueCount == 0 && strumOffCount == 0) {
 		return;
 	}
 
-	// The keyboard went away while notes were still waiting
-	if (getRootUI() != this || getCurrentOutputType() == OutputType::KIT) {
-		strumClear();
-		return;
-	}
-
-	// Starting a note may record it into the clip - not while the SD card routine is running. Try again shortly.
+	// Starting or ending a note may record it into the clip - not while the SD card routine is running. Try again
+	// shortly.
 	if (sdRoutineLock) {
 		uiTimerManager.setTimer(TimerName::KEYBOARD_STRUM, 1);
 		return;
 	}
 
-	Instrument* activeInstrument = getCurrentInstrument();
-	char modelStackMemory[MODEL_STACK_MAX_SIZE];
-	ModelStack* modelStack = setupModelStackWithSong(modelStackMemory, currentSong);
-	bool clipIsActiveOnInstrument = makeCurrentClipActiveOnInstrumentIfPossible(modelStack);
+	// Notes still waiting for their turn only come if the keyboard they were played on is still there
+	if (getRootUI() != this || getCurrentOutputType() == OutputType::KIT) {
+		strumQueueCount = 0;
+	}
+	else if (strumQueueCount != 0) {
+		Instrument* activeInstrument = getCurrentInstrument();
+		char modelStackMemory[MODEL_STACK_MAX_SIZE];
+		ModelStack* modelStack = setupModelStackWithSong(modelStackMemory, currentSong);
+		bool clipIsActiveOnInstrument = makeCurrentClipActiveOnInstrumentIfPossible(modelStack);
+		uint32_t fixedLength = getCurrentInstrumentClip()->keyboardState.columnControl.strum.getFixedLengthSamples();
 
+		uint8_t i = 0;
+		while (i < strumQueueCount) {
+			if (static_cast<int32_t>(strumQueue[i].dueTime - AudioEngine::audioSampleTimer) > 0) {
+				++i; // not yet
+				continue;
+			}
+
+			StrumQueueEntry entry = strumQueue[i];
+			strumRemove(entry.note); // the next entry moves to position i
+
+			// Only if the chord is still held, or a strum hold lets it play on after it was let go. (Without a
+			// hold, a released note is taken out of the queue right away.)
+			bool held = currentNotesState.noteEnabled(entry.note);
+			if (!held && !entry.released) {
+				continue;
+			}
+
+			// Ensure the note isn't already sounding from the sequence
+			auto* activeClip = static_cast<InstrumentClip*>(activeInstrument->getActiveClip());
+			if (activeClip == nullptr) {
+				continue;
+			}
+			NoteRow* noteRow = activeClip->getNoteRowForYNote(entry.note);
+			if (noteRow && noteRow->sequenced) {
+				continue;
+			}
+
+			((MelodicInstrument*)activeInstrument)
+			    ->beginAuditioningForNote(modelStack, entry.note, entry.velocity, entry.mpeValues);
+			recordNoteOn(modelStack, activeInstrument, clipIsActiveOnInstrument, entry.note, entry.velocity);
+
+			// Strum hold: the note ends with the rest of its chord, or by itself after its fixed length
+			if (!held) {
+				strumScheduleOff(activeInstrument, entry.note, entry.offTime);
+			}
+			else if (fixedLength != 0) {
+				strumScheduleOff(activeInstrument, entry.note, AudioEngine::audioSampleTimer + fixedLength);
+			}
+		}
+	}
+
+	// Notes whose end was put off and is due now. These are dealt with wherever the user has got to.
 	uint8_t i = 0;
-	while (i < strumQueueCount) {
-		if (static_cast<int32_t>(strumQueue[i].dueTime - AudioEngine::audioSampleTimer) > 0) {
+	while (i < strumOffCount) {
+		if (static_cast<int32_t>(strumOffQueue[i].dueTime - AudioEngine::audioSampleTimer) > 0) {
 			++i; // not yet
 			continue;
 		}
-
-		StrumQueueEntry entry = strumQueue[i];
-		strumRemove(entry.note); // the next entry moves to position i
-
-		// Only if the chord is still held. (Normally a released note is taken out of the queue right away.)
-		if (!currentNotesState.noteEnabled(entry.note)) {
-			continue;
-		}
-
-		// Ensure the note isn't already sounding from the sequence
-		auto* activeClip = static_cast<InstrumentClip*>(activeInstrument->getActiveClip());
-		if (activeClip == nullptr) {
-			continue;
-		}
-		NoteRow* noteRow = activeClip->getNoteRowForYNote(entry.note);
-		if (noteRow && noteRow->sequenced) {
-			continue;
-		}
-
-		((MelodicInstrument*)activeInstrument)
-		    ->beginAuditioningForNote(modelStack, entry.note, entry.velocity, entry.mpeValues);
-		recordNoteOn(modelStack, activeInstrument, clipIsActiveOnInstrument, entry.note, entry.velocity);
+		StrumOffEntry entry = strumOffQueue[i];
+		strumCancelOff(entry.output, entry.note); // the next entry moves to position i
+		strumDoOff(entry);
 	}
 
 	strumArmTimer();
@@ -731,6 +892,12 @@ ActionResult KeyboardScreen::buttonAction(deluge::hid::Button b, bool on, bool i
 		toggleScaleModeOnButtonRelease = false;
 		cycleThroughScales();
 		layout_list[getCurrentInstrumentClip()->keyboardState.currentLayout]->precalculate();
+		requestRendering();
+	}
+
+	// A sidebar column may have a use for a press of the vertical encoder while one of its pads is held
+	else if (b == Y_ENC && on
+	         && layout_list[getCurrentInstrumentClip()->keyboardState.currentLayout]->handleVerticalEncoderPress()) {
 		requestRendering();
 	}
 

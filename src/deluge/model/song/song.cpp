@@ -40,6 +40,7 @@
 #include "model/clip/clip_instance.h"
 #include "model/clip/instrument_clip.h"
 #include "model/consequence/consequence_clip_existence.h"
+#include "model/consequence/consequence_param_change.h"
 #include "model/global_effectable/output_stage_gain.h"
 #include "model/instrument/cv_instrument.h"
 #include "model/instrument/midi_instrument.h"
@@ -64,6 +65,7 @@
 #include "storage/storage_manager.h"
 #include "util/lookuptables/lookuptables.h"
 #include "util/try.h"
+#include <algorithm>
 #include <cstring>
 #include <hid/buttons.h>
 #include <new>
@@ -1274,7 +1276,7 @@ void Song::writeToFile() {
 
 	// The second arranger loop's FX settings must not get saved as the song's own
 	bool reEngageArrangerLoop2Fx = arrangerLoop2FxEngaged;
-	setArrangerLoop2FxEngaged(false);
+	setArrangerLoop2FxEngaged(false, false);
 
 	setupClipIndexesForSaving();
 	Serializer& writer = GetSerializer();
@@ -1570,7 +1572,7 @@ weAreInArrangementEditorOrInClipInstance:
 	writer.writeClosingTag("song", true, true);
 
 	if (reEngageArrangerLoop2Fx) {
-		setArrangerLoop2FxEngaged(true);
+		setArrangerLoop2FxEngaged(true, false);
 	}
 }
 
@@ -5048,9 +5050,44 @@ void Song::setArrangerLoopOn(int32_t lane, bool on) {
 // Engaging swaps the second loop's values in and stashes the song's values - along with any automation, so that it
 // can't fight the second loop's settings. From then on, knob turns land in the second loop's settings.
 // Disengaging swaps everything back, and the song's automation picks up again from wherever playback is.
-void Song::setArrangerLoop2FxEngaged(bool engage) {
+//
+// The undo and redo logs hold snapshots of params' values and automation, and reverting a step swaps its snapshot
+// with whatever the param holds right then. A snapshot of one of these params taken on the other side of this switch
+// would land in the wrong set of settings - e.g. the second loop's value and empty automation in place of the song's
+// own. So those snapshots get forgotten here, unless the caller is only switching away briefly and coming straight
+// back (forgetUndoSteps = false). Everything else in the logs stays.
+void Song::setArrangerLoop2FxEngaged(bool engage, bool forgetUndoSteps) {
 	if (engage == arrangerLoop2FxEngaged) {
 		return;
+	}
+
+	if (forgetUndoSteps) {
+		ParamCollection* unpatchedParams = paramManager.getUnpatchedParamSet();
+
+		for (int32_t time = BEFORE; time <= AFTER; time++) {
+			for (Action* action = actionLogger.firstAction[time]; action; action = action->nextAction) {
+				Consequence** prevPointer = &action->firstConsequence;
+				while (*prevPointer) {
+					Consequence* thisCons = *prevPointer;
+					bool isOurs = false;
+					if (thisCons->type == Consequence::PARAM_CHANGE) {
+						ConsequenceParamChange* paramChange = (ConsequenceParamChange*)thisCons;
+						isOurs = (paramChange->modelStack.paramCollection == unpatchedParams)
+						         && std::ranges::contains(arrangerLoop2FxParamIds, paramChange->modelStack.paramId);
+					}
+
+					if (isOurs) {
+						*prevPointer = thisCons->next;
+						thisCons->prepareForDestruction(time, this);
+						thisCons->~Consequence();
+						delugeDealloc(thisCons);
+					}
+					else {
+						prevPointer = &thisCons->next;
+					}
+				}
+			}
+		}
 	}
 
 	// If we're part-way through a fade, the params need to hold the second loop's actual settings again before
@@ -5107,7 +5144,7 @@ void Song::setParamsInAutomationMode(bool newState) {
 	// This is all about the song's own values, so if the second arranger loop's FX settings are swapped in right now,
 	// swap them out while we're at it
 	bool reEngageArrangerLoop2Fx = arrangerLoop2FxEngaged;
-	setArrangerLoop2FxEngaged(false);
+	setArrangerLoop2FxEngaged(false, false);
 
 	UnpatchedParamSet* unpatchedParams = paramManager.getUnpatchedParamSet();
 
@@ -5132,7 +5169,7 @@ void Song::setParamsInAutomationMode(bool newState) {
 	}
 
 	if (reEngageArrangerLoop2Fx) {
-		setArrangerLoop2FxEngaged(true);
+		setArrangerLoop2FxEngaged(true, false);
 	}
 
 	view.notifyParamAutomationOccurred(&paramManager, true);

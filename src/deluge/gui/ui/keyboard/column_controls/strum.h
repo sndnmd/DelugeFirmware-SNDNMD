@@ -18,6 +18,7 @@
 #pragma once
 
 #include "gui/ui/keyboard/column_controls/control_column.h"
+#include "gui/ui/keyboard/column_controls/strum_maths.h"
 #include <array>
 #include <cstdint>
 
@@ -36,6 +37,13 @@ enum class StrumDirection : uint8_t {
 	ALTERNATE, ///< flips with every strummed chord
 };
 
+/// What holding a direction pad and turning the vertical encoder changes. Pressing the encoder moves to the next one.
+enum class StrumAdjust : uint8_t {
+	VELOCITY_RAMP,
+	SPEED_CURVE,
+	HOLD,
+};
+
 /// Number of speed pads per strum column (pads 2-5; pad 1 is "off", pads 6-8 are the direction)
 constexpr int32_t kNumStrumSpeeds = 4;
 
@@ -49,7 +57,8 @@ constexpr std::array<uint8_t, kNumStrumSpeeds> kStrumFreeDefault = {1, 4, 7, 10}
 constexpr std::array<uint8_t, kNumStrumSpeeds> kStrumSyncDefault = {0, 1, 2, 3};
 
 /// Strum state shared by the two strum columns. Lives in the clip's keyboard state, so it is per clip.
-/// The values of the speed pads are saved with the song; which pad is selected and the direction are not.
+/// The values of the speed pads, the velocity ramp, the speed curve and the hold are saved with the song; which pad is
+/// selected and the direction are not.
 struct StrumSettings {
 	// What is in effect right now (may be a momentary hold)
 	StrumMode mode = StrumMode::OFF;
@@ -74,6 +83,18 @@ struct StrumSettings {
 	/// by this much. Positive: a swell - the last note is at the played velocity and the first one is softer by
 	/// this much. Hold a direction pad + turn the vertical encoder.
 	int8_t velocityRamp = 0;
+
+	/// Speed curve across a strummed chord, in percent, -100 to +100. Positive: the strum speeds up towards its last
+	/// note. Negative: it slows down. The time from the first note to the last stays the same. See strumNoteDelay().
+	int8_t speedCurve = 0;
+
+	/// Hold, -kStrumHoldSteps to +kStrumHoldSteps. Positive: letting go of the chord no longer stops the strum, and all
+	/// its notes ring on for a while and then end together. Negative: each note ends by itself a while after it
+	/// started, however long the chord is held. See strumHoldMs().
+	int8_t hold = 0;
+
+	/// Which of the three above a direction pad + the vertical encoder adjusts right now. Not saved.
+	StrumAdjust adjust = StrumAdjust::VELOCITY_RAMP;
 
 	/// For StrumDirection::ALTERNATE: direction of the next strummed chord
 	bool nextAlternateIsDown = false;
@@ -106,6 +127,18 @@ struct StrumSettings {
 	void adjustSyncPad(uint8_t step, int32_t offset);
 	/// Changes the velocity ramp in steps of 10 percent
 	void adjustVelocityRamp(int32_t offset);
+	/// Changes the speed curve in steps of 10 percent
+	void adjustSpeedCurve(int32_t offset);
+	void adjustHold(int32_t offset);
+
+	/// How long after the first note of a strummed chord of numNotes notes the note at the given position starts
+	[[nodiscard]] uint32_t getNoteDelay(uint32_t gapSamples, int32_t position, int32_t numNotes) const {
+		return strumNoteDelay(gapSamples, position, numNotes, speedCurve);
+	}
+	/// How long the notes of a strummed chord ring on after it is let go, in audio samples. 0 if they don't.
+	[[nodiscard]] uint32_t getRingOnSamples() const;
+	/// How long a note of a strummed chord lasts from its start, in audio samples. 0 if it lasts until let go.
+	[[nodiscard]] uint32_t getFixedLengthSamples() const;
 
 	/// Velocity of the note at the given position (0 = first) of a strummed chord of numNotes notes
 	[[nodiscard]] uint8_t getRampedVelocity(uint8_t velocity, int32_t position, int32_t numNotes) const;
@@ -129,6 +162,7 @@ public:
 
 	void renderColumn(RGB image[][kDisplayWidth + kSideBarWidth], int32_t column, KeyboardLayout* layout) override;
 	bool handleVerticalEncoder(int8_t pad, int32_t offset) override;
+	bool handleVerticalEncoderPress(int8_t pad) override;
 	void handleLeavingColumn(ModelStackWithTimelineCounter* modelStackWithTimelineCounter,
 	                         KeyboardLayout* layout) override;
 	void handlePad(ModelStackWithTimelineCounter* modelStackWithTimelineCounter, PressedPad pad,
@@ -137,6 +171,8 @@ public:
 private:
 	void showSpeedPopup(const StrumSettings& settings, uint8_t step);
 	void showVelocityRampPopup(const StrumSettings& settings);
+	void showSpeedCurvePopup(const StrumSettings& settings);
+	void showHoldPopup(const StrumSettings& settings);
 
 	bool sync_;
 

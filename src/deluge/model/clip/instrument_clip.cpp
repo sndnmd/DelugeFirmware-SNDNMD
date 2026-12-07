@@ -2402,6 +2402,12 @@ void InstrumentClip::writeDataToFile(Serializer& writer, Song* song) {
 	if (keyboardState.columnControl.strum.velocityRamp != 0) {
 		writer.writeAttribute("strumVelocityRamp", keyboardState.columnControl.strum.velocityRamp);
 	}
+	if (keyboardState.columnControl.strum.speedCurve != 0) {
+		writer.writeAttribute("strumSpeedCurve", keyboardState.columnControl.strum.speedCurve);
+	}
+	if (keyboardState.columnControl.strum.hold != 0) {
+		writer.writeAttribute("strumHold", keyboardState.columnControl.strum.hold);
+	}
 
 	writer.writeOpeningTagEnd();
 
@@ -2614,6 +2620,17 @@ someError:
 		else if (!strcmp(tagName, "strumVelocityRamp")) {
 			keyboardState.columnControl.strum.velocityRamp =
 			    std::clamp<int32_t>(reader.readTagOrAttributeValueInt(), -100, 100);
+		}
+
+		else if (!strcmp(tagName, "strumSpeedCurve")) {
+			keyboardState.columnControl.strum.speedCurve =
+			    std::clamp<int32_t>(reader.readTagOrAttributeValueInt(), -100, 100);
+		}
+
+		else if (!strcmp(tagName, "strumHold")) {
+			keyboardState.columnControl.strum.hold = std::clamp<int32_t>(
+			    reader.readTagOrAttributeValueInt(), -deluge::gui::ui::keyboard::controls::kStrumHoldSteps,
+			    deluge::gui::ui::keyboard::controls::kStrumHoldSteps);
 		}
 
 		else if (!strcmp(tagName, "crossScreenEditLevel")) {

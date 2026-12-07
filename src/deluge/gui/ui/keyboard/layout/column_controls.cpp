@@ -115,6 +115,19 @@ void ColumnControlsKeyboard::handleVerticalEncoder(int32_t offset) {
 	verticalEncoderHandledByColumns(offset);
 }
 
+/// A press of the vertical encoder goes to the column a pad is held in, like a turn does
+bool ColumnControlsKeyboard::handleVerticalEncoderPress() {
+	ColumnControlState& state = getState().columnControl;
+
+	if (leftColHeld != -1) {
+		return state.leftCol->handleVerticalEncoderPress(leftColHeld);
+	}
+	if (rightColHeld != -1) {
+		return state.rightCol->handleVerticalEncoderPress(rightColHeld);
+	}
+	return false;
+}
+
 bool ColumnControlsKeyboard::verticalEncoderHandledByColumns(int32_t offset) {
 	ColumnControlState& state = getState().columnControl;
 
