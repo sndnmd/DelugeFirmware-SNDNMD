@@ -1335,18 +1335,18 @@ weAreInArrangementEditorOrInClipInstance:
 
 	// Arranger loop (community feature). Only written once it's been changed from its defaults, so songs that don't
 	// use it come out exactly as before. Firmware that doesn't know these attributes just skips them.
-	if (arrangerLoopStart != 0 || arrangerLoopEnd != 0) {
-		writer.writeAttribute("arrangerLoopStart", arrangerLoopStart);
-		writer.writeAttribute("arrangerLoopEnd", arrangerLoopEnd);
+	if (arrangerLoops[0].start != 0 || arrangerLoops[0].end != 0) {
+		writer.writeAttribute("arrangerLoopStart", arrangerLoops[0].start);
+		writer.writeAttribute("arrangerLoopEnd", arrangerLoops[0].end);
 	}
 	if (arrangerLoopLanesPinned) {
 		writer.writeAttribute("arrangerLoopLanesPinned", arrangerLoopLanesPinned);
 	}
-	if (arrangerLoopNumPasses[0]) {
-		writer.writeAttribute("arrangerLoopPasses", arrangerLoopNumPasses[0]);
+	if (arrangerLoops[0].numPasses) {
+		writer.writeAttribute("arrangerLoopPasses", arrangerLoops[0].numPasses);
 	}
-	if (!arrangerLoopOn) {
-		writer.writeAttribute("arrangerLoopOn", arrangerLoopOn);
+	if (!arrangerLoops[0].on) {
+		writer.writeAttribute("arrangerLoopOn", arrangerLoops[0].on);
 	}
 
 	writer.writeAttribute("xScroll", xScroll[NAVIGATION_CLIP]);
@@ -1438,15 +1438,16 @@ weAreInArrangementEditorOrInClipInstance:
 
 	// Second arranger loop (community feature), if it's been touched at all.
 	// Its FX settings are stored by param name, so they survive params being added or reordered in later firmware.
-	if (arrangerLoop2On || !arrangerLoop2Coupled || arrangerLoop2FxValid || arrangerLoopNumPasses[1]) {
+	ArrangerLoop& loop2 = arrangerLoops[1];
+	if (loop2.on || !loop2.coupled || arrangerLoop2FxValid || loop2.numPasses) {
 		writer.writeOpeningTagBeginning("arrangerLoop2");
-		writer.writeAttribute("on", arrangerLoop2On);
-		writer.writeAttribute("coupled", arrangerLoop2Coupled);
-		if (arrangerLoopNumPasses[1]) {
-			writer.writeAttribute("passes", arrangerLoopNumPasses[1]);
+		writer.writeAttribute("on", loop2.on);
+		writer.writeAttribute("coupled", loop2.coupled);
+		if (loop2.numPasses) {
+			writer.writeAttribute("passes", loop2.numPasses);
 		}
-		writer.writeAttribute("start", arrangerLoop2Start);
-		writer.writeAttribute("end", arrangerLoop2End);
+		writer.writeAttribute("start", loop2.start);
+		writer.writeAttribute("end", loop2.end);
 		if (arrangerLoop2FxValid) {
 			for (int32_t i = 0; i < kNumArrangerLoop2FxParams; i++) {
 				char const* name = params::paramNameForFile(params::Kind::UNPATCHED_GLOBAL,
@@ -1844,22 +1845,22 @@ unknownTag:
 			}
 
 			else if (!strcmp(tagName, "arrangerLoopStart")) {
-				arrangerLoopStart = std::max((int32_t)0, reader.readTagOrAttributeValueInt());
+				arrangerLoops[0].start = std::max((int32_t)0, reader.readTagOrAttributeValueInt());
 				reader.exitTag("arrangerLoopStart");
 			}
 
 			else if (!strcmp(tagName, "arrangerLoopEnd")) {
-				arrangerLoopEnd = std::max((int32_t)0, reader.readTagOrAttributeValueInt());
+				arrangerLoops[0].end = std::max((int32_t)0, reader.readTagOrAttributeValueInt());
 				reader.exitTag("arrangerLoopEnd");
 			}
 
 			else if (!strcmp(tagName, "arrangerLoopOn")) {
-				arrangerLoopOn = reader.readTagOrAttributeValueInt();
+				arrangerLoops[0].on = reader.readTagOrAttributeValueInt();
 				reader.exitTag("arrangerLoopOn");
 			}
 
 			else if (!strcmp(tagName, "arrangerLoopPasses")) {
-				arrangerLoopNumPasses[0] = std::clamp<int32_t>(reader.readTagOrAttributeValueInt(), 0, 99);
+				arrangerLoops[0].numPasses = std::clamp<int32_t>(reader.readTagOrAttributeValueInt(), 0, 99);
 				reader.exitTag("arrangerLoopPasses");
 			}
 
@@ -1871,23 +1872,23 @@ unknownTag:
 			else if (!strcmp(tagName, "arrangerLoop2")) {
 				while (*(tagName = reader.readNextTagOrAttributeName())) {
 					if (!strcmp(tagName, "on")) {
-						arrangerLoop2On = reader.readTagOrAttributeValueInt();
+						arrangerLoops[1].on = reader.readTagOrAttributeValueInt();
 						reader.exitTag("on");
 					}
 					else if (!strcmp(tagName, "coupled")) {
-						arrangerLoop2Coupled = reader.readTagOrAttributeValueInt();
+						arrangerLoops[1].coupled = reader.readTagOrAttributeValueInt();
 						reader.exitTag("coupled");
 					}
 					else if (!strcmp(tagName, "start")) {
-						arrangerLoop2Start = std::max((int32_t)0, reader.readTagOrAttributeValueInt());
+						arrangerLoops[1].start = std::max((int32_t)0, reader.readTagOrAttributeValueInt());
 						reader.exitTag("start");
 					}
 					else if (!strcmp(tagName, "end")) {
-						arrangerLoop2End = std::max((int32_t)0, reader.readTagOrAttributeValueInt());
+						arrangerLoops[1].end = std::max((int32_t)0, reader.readTagOrAttributeValueInt());
 						reader.exitTag("end");
 					}
 					else if (!strcmp(tagName, "passes")) {
-						arrangerLoopNumPasses[1] = std::clamp<int32_t>(reader.readTagOrAttributeValueInt(), 0, 99);
+						arrangerLoops[1].numPasses = std::clamp<int32_t>(reader.readTagOrAttributeValueInt(), 0, 99);
 						reader.exitTag("passes");
 					}
 					else {
@@ -5028,14 +5029,14 @@ int32_t Song::getArrangementLength() {
 	return maxEndPos;
 }
 
-// Point A of an arranger loop. The second loop (lane 1) has the same points as the first until it's decoupled.
+// Point A of an arranger loop. A loop after the first has the same points as the first until it's decoupled.
 int32_t Song::getArrangerLoopStart(int32_t lane) {
-	return (lane && !arrangerLoop2Coupled) ? arrangerLoop2Start : arrangerLoopStart;
+	return arrangerLoops[arrangerLoops[lane].coupled ? 0 : lane].start;
 }
 
 // Point B as stored - 0 means it hasn't been placed, and follows the end of the arrangement
 int32_t Song::getArrangerLoopEndAsSet(int32_t lane) {
-	return (lane && !arrangerLoop2Coupled) ? arrangerLoop2End : arrangerLoopEnd;
+	return arrangerLoops[arrangerLoops[lane].coupled ? 0 : lane].end;
 }
 
 // Point B of an arranger loop. Until the user has placed it, it sits at the end of the arrangement.
@@ -5049,35 +5050,33 @@ int32_t Song::getArrangerLoopEnd(int32_t lane) {
 	return std::max(getArrangementLength(), start);
 }
 
-// Changing the second loop's points decouples it from the first
+// Changing the points of a loop after the first decouples it from the first
 void Song::setArrangerLoopPoints(int32_t lane, int32_t start, int32_t end) {
-	if (lane) {
-		arrangerLoop2Start = start;
-		arrangerLoop2End = end;
-		arrangerLoop2Coupled = false;
-	}
-	else {
-		arrangerLoopStart = start;
-		arrangerLoopEnd = end;
-	}
+	arrangerLoops[lane].start = start;
+	arrangerLoops[lane].end = end;
+	arrangerLoops[lane].coupled = false;
 }
 
-// Only one of the two loops can be on at a time
+// Only one of the loops can be on at a time
 void Song::setArrangerLoopOn(int32_t lane, bool on) {
 	arrangerLoopQueuedLane = -1; // Whatever was queued up, this outranks it
 	arrangerLoopPassesDone = 0;  // A loop with a number of passes counts them from when it's switched on
-	if (lane) {
-		arrangerLoop2On = on;
-		if (on) {
-			arrangerLoopOn = false;
+	if (on) {
+		for (ArrangerLoop& loop : arrangerLoops) {
+			loop.on = false;
 		}
 	}
-	else {
-		arrangerLoopOn = on;
-		if (on) {
-			arrangerLoop2On = false;
+	arrangerLoops[lane].on = on;
+}
+
+// Which loop is switched on, or -1 if none is. (Whether its community feature is enabled is for the caller.)
+int32_t Song::getArrangerLoopThatsOn() {
+	for (int32_t lane = 0; lane < kNumArrangerLoops; lane++) {
+		if (arrangerLoops[lane].on) {
+			return lane;
 		}
 	}
+	return -1;
 }
 
 // Switches the song's FX params between the song's own settings and the second arranger loop's.

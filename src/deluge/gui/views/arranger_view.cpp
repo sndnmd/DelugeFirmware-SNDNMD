@@ -2489,8 +2489,8 @@ void ArrangerView::displayLoopLaneName(int32_t lane) {
 
 // How many times the loop goes round before it switches itself off and playback runs on past B. 0 is for ever.
 void ArrangerView::changeLoopLanePasses(int32_t lane, int32_t offset) {
-	int32_t numPasses = std::clamp<int32_t>(currentSong->arrangerLoopNumPasses[lane] + offset, 0, 99);
-	currentSong->arrangerLoopNumPasses[lane] = numPasses;
+	int32_t numPasses = std::clamp<int32_t>(currentSong->arrangerLoops[lane].numPasses + offset, 0, 99);
+	currentSong->arrangerLoops[lane].numPasses = numPasses;
 
 	char buffer[32];
 	char* number = buffer;
@@ -2750,8 +2750,8 @@ void ArrangerView::loopLanePadReleased() {
 
 	// <> got pressed while the second loop was held - couple it to the first loop again, now that it's been let go
 	if (loopLaneRecouplePending && loopLaneHeldLane == 1) {
-		if (!currentSong->arrangerLoop2Coupled) {
-			currentSong->arrangerLoop2Coupled = true;
+		if (!currentSong->arrangerLoops[1].coupled) {
+			currentSong->arrangerLoops[1].coupled = true;
 			loopPointsChanged();
 		}
 		display->displayPopup(display->haveOLED() ? "Loop 2 coupled" : "COUP");
@@ -2776,7 +2776,7 @@ void ArrangerView::toggleLoop2FxLatch() {
 		currentSong->arrangerLoop2FxLatched = false;
 		display->displayPopup(display->haveOLED() ? "Loop 2 FX unlatched" : "OFF");
 	}
-	else if (!currentSong->arrangerLoop2On) {
+	else if (!currentSong->isArrangerLoopOn(1)) {
 		display->displayPopup(display->haveOLED() ? "Loop 2 is muted" : "MUTE");
 	}
 	else if (!currentSong->affectEntire) {
@@ -2792,7 +2792,7 @@ void ArrangerView::toggleLoop2FxLatch() {
 // Starts fading the second loop's FX settings in (from the song's own settings) or out (back to them).
 // numBars is only for the display - 0 means the length of the loop.
 void ArrangerView::startLoop2Fade(bool fadeOut, int32_t numBars, int32_t lengthTicks, bool latchAndRepeat) {
-	if (!currentSong->arrangerLoop2On) {
+	if (!currentSong->isArrangerLoopOn(1)) {
 		display->displayPopup(display->haveOLED() ? "Loop 2 is muted" : "MUTE");
 		return;
 	}
@@ -2912,7 +2912,7 @@ void ArrangerView::updateLoop2Fx() {
 	                  && currentSong->affectEntire;
 
 	// Latching and fades are for when the second loop is the one that's looping
-	bool available = canBeHeard && currentSong->arrangerLoop2On;
+	bool available = canBeHeard && currentSong->isArrangerLoopOn(1);
 
 	if (!available) {
 		currentSong->arrangerLoop2FxLatched = false;
@@ -3692,7 +3692,9 @@ ActionResult ArrangerView::horizontalScrollOneSquare(int32_t direction) {
 
 	// Arranger loop - point B may have been placed beyond the last ClipInstance, and must stay reachable by scrolling
 	if (runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop)) {
-		max_length = std::max({max_length, currentSong->arrangerLoopEnd, currentSong->arrangerLoop2End});
+		for (Song::ArrangerLoop& loop : currentSong->arrangerLoops) {
+			max_length = std::max(max_length, loop.end);
+		}
 	}
 
 	int32_t max_scroll = max_length - 1 + static_cast<int32_t>(xZoom);

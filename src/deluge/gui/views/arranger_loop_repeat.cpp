@@ -323,24 +323,29 @@ void repeatSongAutomation(int32_t start, int32_t end, const Loop2FxForCopy& fx) 
 
 /// The loops themselves. The one that got repeated stays where it is; the other one moves along with the song.
 void adjustLoopPoints(int32_t lane, int32_t end, int32_t length) {
-	Song* song = currentSong;
-	bool ownPoints = (lane && !song->arrangerLoop2Coupled); // Else it's the first loop's points we're looking at
+	// Whose points the repeated loop has: its own or, coupled, the first loop's
+	int32_t repeated = currentSong->arrangerLoops[lane].coupled ? 0 : lane;
 
-	// If B has never been placed it follows the end of the arrangement, which has just moved. Place it.
-	int32_t& repeatedEnd = ownPoints ? song->arrangerLoop2End : song->arrangerLoopEnd;
-	if (repeatedEnd <= (ownPoints ? song->arrangerLoop2Start : song->arrangerLoopStart)) {
-		repeatedEnd = end;
-	}
-
-	if (!song->arrangerLoop2Coupled) {
-		int32_t& otherStart = ownPoints ? song->arrangerLoopStart : song->arrangerLoop2Start;
-		int32_t& otherEnd = ownPoints ? song->arrangerLoopEnd : song->arrangerLoop2End;
-		bool otherEndPlaced = (otherEnd > otherStart);
-		if (otherStart >= end) {
-			otherStart += length;
+	for (int32_t l = 0; l < Song::kNumArrangerLoops; l++) {
+		Song::ArrangerLoop& loop = currentSong->arrangerLoops[l];
+		if (loop.coupled) {
+			continue; // No points of its own
 		}
-		if (otherEndPlaced && otherEnd > end) {
-			otherEnd += length;
+
+		// If B has never been placed it follows the end of the arrangement, which has just moved. Place it.
+		if (l == repeated) {
+			if (loop.end <= loop.start) {
+				loop.end = end;
+			}
+		}
+		else {
+			bool endPlaced = (loop.end > loop.start);
+			if (loop.start >= end) {
+				loop.start += length;
+			}
+			if (endPlaced && loop.end > end) {
+				loop.end += length;
+			}
 		}
 	}
 }

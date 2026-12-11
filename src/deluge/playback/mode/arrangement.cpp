@@ -124,13 +124,10 @@ bool Arrangement::getLoopPoints(int32_t* loopStart, int32_t* loopEnd) {
 		return false;
 	}
 
-	// Whichever of the two loops is switched on. They can't both be.
-	int32_t lane = 0;
-	if (!currentSong->arrangerLoopOn) {
-		if (!runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop2Fx) || !currentSong->arrangerLoop2On) {
-			return false;
-		}
-		lane = 1;
+	// Whichever of the loops is switched on. Only one can be.
+	int32_t lane = currentSong->getArrangerLoopThatsOn();
+	if (lane == -1 || (lane && !runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop2Fx))) {
+		return false;
 	}
 
 	*loopStart = currentSong->getArrangerLoopStart(lane);
@@ -194,8 +191,8 @@ void Arrangement::doTickForward(int32_t posIncrement) {
 		// Or else the loop has just finished a pass. If it's been given a number of them and that was the last, it
 		// switches itself off, and playback runs on past B.
 		else {
-			int32_t lane = currentSong->arrangerLoopOn ? 0 : 1;
-			int32_t numPasses = currentSong->arrangerLoopNumPasses[lane];
+			int32_t lane = currentSong->getArrangerLoopThatsOn();
+			int32_t numPasses = currentSong->arrangerLoops[lane].numPasses;
 			if (numPasses && ++currentSong->arrangerLoopPassesDone >= numPasses) {
 				currentSong->setArrangerLoopOn(lane, false);
 				uiNeedsRendering(&arrangerView, 0xFFFFFFFF, 0xFFFFFFFF);

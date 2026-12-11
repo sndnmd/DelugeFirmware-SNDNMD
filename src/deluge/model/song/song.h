@@ -244,22 +244,19 @@ public:
 
 	bool arrangerAutoScrollModeActive;
 
-	// Arranger loop (community feature "Arranger Loop"). Saved with the song once changed from these defaults.
-	int32_t arrangerLoopStart = 0;        // Point A, in arrangement ticks
-	int32_t arrangerLoopEnd = 0;          // Point B. 0 means "not set yet" - follow the end of the arrangement
-	bool arrangerLoopOn = true;           // The loop lane's "mute" state. When false, the arrangement doesn't loop
+	// An arranger loop. The first is community feature "Arranger Loop", the second "Arranger Loop 2+FX".
+	// Saved with the song once changed from these defaults.
+	struct ArrangerLoop {
+		int32_t start = 0;     // Point A, in arrangement ticks
+		int32_t end = 0;       // Point B. 0 means "not set yet" - follow the end of the arrangement
+		bool on = false;       // The loop lane's "mute" state. Only one loop can be on at a time
+		bool coupled = true;   // Has the first loop's points rather than its own. Never so for the first loop itself
+		uint8_t numPasses = 0; // Times it goes round before it switches itself off and playback runs on. 0: for ever
+	};
+	static constexpr int32_t kNumArrangerLoops = 2;
+	ArrangerLoop arrangerLoops[kNumArrangerLoops] = {{.on = true, .coupled = false}};
+	uint8_t arrangerLoopPassesDone = 0;   // How many passes the loop that's on has done so far
 	bool arrangerLoopLanesPinned = false; // Lanes stay on the bottom rows of arranger view, not scrolling along
-	// How many times each loop goes round before it switches itself off and playback runs on. 0: until it's switched
-	// off by hand. And how many passes the loop that's on has done so far.
-	uint8_t arrangerLoopNumPasses[2] = {0, 0};
-	uint8_t arrangerLoopPassesDone = 0;
-
-	// Second arranger loop (community feature "Arranger Loop 2+FX"). Only one of the two loops can be on at a time.
-	// While "coupled", it has the same points as the first loop.
-	int32_t arrangerLoop2Start = 0;
-	int32_t arrangerLoop2End = 0;
-	bool arrangerLoop2Coupled = true;
-	bool arrangerLoop2On = false;
 
 	// Loop (0 or 1) that's been queued up from the grid's sidebar while the arrangement is looping the other one. It
 	// takes over once the play-head gets to the end of the current loop. -1 if none. Not saved.
@@ -391,7 +388,8 @@ public:
 	int32_t getArrangerLoopEnd(int32_t lane);
 	int32_t getArrangerLoopEndAsSet(int32_t lane);
 	void setArrangerLoopPoints(int32_t lane, int32_t start, int32_t end);
-	bool isArrangerLoopOn(int32_t lane) { return lane ? arrangerLoop2On : arrangerLoopOn; }
+	bool isArrangerLoopOn(int32_t lane) { return arrangerLoops[lane].on; }
+	int32_t getArrangerLoopThatsOn();
 	void setArrangerLoopOn(int32_t lane, bool on);
 	void setArrangerLoop2FxEngaged(bool engage, bool forgetUndoSteps = true);
 	void resetArrangerLoop2Fx();
@@ -401,11 +399,11 @@ public:
 	void endArrangerLoop2FxFade();
 	// Back to looping the whole arrangement, however long that is
 	void resetArrangerLoop() {
-		arrangerLoopStart = 0;
-		arrangerLoopEnd = 0;
-		arrangerLoop2Start = 0;
-		arrangerLoop2End = 0;
-		arrangerLoop2Coupled = true;
+		for (int32_t lane = 0; lane < kNumArrangerLoops; lane++) {
+			arrangerLoops[lane].start = 0;
+			arrangerLoops[lane].end = 0;
+			arrangerLoops[lane].coupled = (lane != 0);
+		}
 	}
 	void resumeClipsClonedForArrangementRecording();
 	void setParamsInAutomationMode(bool newState);
