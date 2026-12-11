@@ -102,17 +102,17 @@ The purple loop keeps its own values for 25 of the song's parameters:
 
 Not included: tempo, stutter, and the settings that are not knob parameters (reverb room size, damping, width and pan; delay ping-pong, analog and sync; mod FX type; filter modes; compressor attack, release and ratio).
 
-The purple FX can only be heard while Arranger Loop and Arranger Loop 2+FX are on, the purple loop is switched on, and `AFFECT ENTIRE` is on.
+Purple's FX need Arranger Loop and Arranger Loop 2+FX on, and `AFFECT ENTIRE` on. Holding a purple pad brings them in whether the purple loop is switched on or not. Latching and fades need the purple loop switched on.
 
 | Do this | It does |
 |---|---|
-| Hold a pad in the purple body | Purple's FX for as long as you hold. Letting go returns to the song's FX at once |
+| Hold a pad in the purple body | Purple's FX for as long as you hold. Letting go returns to the song's FX at once. This also works while the purple loop is switched off, so its FX can be set up beforehand, or dropped in for a moment anywhere in the song |
 | `SHIFT` + tap a purple pad | Latches purple's FX, or unlatches them: "Loop 2 FX latched" (`LTCH`), "Loop 2 FX unlatched" (`OFF`) |
 | Turn a gold knob while purple's FX are heard | Changes purple's value, not the song's |
 | Hold a purple pad + press `BACK` | Purple's FX become a copy of the song's again: "Loop 2 FX reset" (`RSET`) |
 
 - The first time, purple's FX start as a copy of the song's. Its values are kept between holds and saved with the song.
-- The purple body lights at full brightness while its FX are heard.
+- The purple body lights at full brightness while its FX are heard, also when the loop is switched off.
 - The green and red pads do not switch the FX on by themselves; they are the handles for fades.
 - If latching is not possible the display says why: "Loop 2 is muted" (`MUTE`) or "Needs affect-entire" (`AFEN`).
 - While purple's FX are heard, the song's automation of those 25 parameters is set aside, so it cannot fight them. It comes back, at the right place, when you let go. Tempo automation keeps running.

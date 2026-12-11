@@ -2471,8 +2471,8 @@ void ArrangerView::renderLoopLane(int32_t lane, int32_t xScroll, uint32_t xZoom,
 		bodyColour = fullBodyColour.dim(4);
 	}
 
-	// Second loop lights up fully while its FX settings are the ones you're hearing
-	else if (lane && currentSong->arrangerLoop2FxEngaged) {
+	// Second loop lights up fully while its FX settings are the ones you're hearing - muted or not
+	if (lane && currentSong->arrangerLoop2FxEngaged) {
 		bodyColour = fullBodyColour;
 	}
 
@@ -2843,9 +2843,12 @@ void ArrangerView::updateLoop2Fx() {
 		return;
 	}
 
-	bool available = runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop)
-	                 && runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop2Fx)
-	                 && currentSong->arrangerLoop2On && currentSong->affectEntire;
+	bool canBeHeard = runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop)
+	                  && runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop2Fx)
+	                  && currentSong->affectEntire;
+
+	// Latching and fades are for when the second loop is the one that's looping
+	bool available = canBeHeard && currentSong->arrangerLoop2On;
 
 	if (!available) {
 		currentSong->arrangerLoop2FxLatched = false;
@@ -2859,7 +2862,9 @@ void ArrangerView::updateLoop2Fx() {
 	// The two marker pads don't engage anything by themselves - they're what fades get started from
 	bool bodyHeld = (padDown && loopLanePressedMarker == LoopMarker::NONE);
 
-	bool shouldBeEngaged = available && (currentSong->arrangerLoop2FxLatched || bodyHeld || loop2FadeFromHold);
+	// Holding its body brings its FX settings in even while it's muted - to hear them and set them up beforehand
+	bool shouldBeEngaged =
+	    (canBeHeard && bodyHeld) || (available && (currentSong->arrangerLoop2FxLatched || loop2FadeFromHold));
 
 	// Letting go ends a fade right there, unless latched. And saving the song can end one behind our back.
 	if (loop2Fade != Loop2Fade::NONE && (!shouldBeEngaged || !currentSong->arrangerLoop2FxFading)) {
