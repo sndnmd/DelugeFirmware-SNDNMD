@@ -157,6 +157,7 @@ public:
 	Loop2Fade loop2Fade{Loop2Fade::NONE};
 	bool loop2FadeRepeat{};   // Latched fade which starts over each time the loop comes round
 	bool loop2FadeFromHold{}; // The pad which the fade was started from is still being held
+	bool loop2FadeWaiting{};  // A latched, repeating fade is waiting for the loop to be switched back on
 	uint32_t loop2FadeStartSample{};
 	uint32_t loop2FadeLengthSamples{};
 	int32_t loop2FadeLastLivePos{};

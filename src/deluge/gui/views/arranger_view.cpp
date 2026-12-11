@@ -2803,6 +2803,7 @@ void ArrangerView::startLoop2Fade(bool fadeOut, int32_t numBars, int32_t lengthT
 
 	if (latchAndRepeat) {
 		currentSong->arrangerLoop2FxLatched = true;
+		currentSong->arrangerLoop2FxFadeRepeats = true;
 	}
 
 	loop2Fade = fadeOut ? Loop2Fade::OUT : Loop2Fade::IN;
@@ -2899,7 +2900,8 @@ bool ArrangerView::isHoldingLoopLane() {
 // Decides whether the second loop's own song FX settings should be the ones in force right now, and swaps them in or
 // out if that's changed. They're in force while the second loop is switched on, affect-entire is on, and either: a pad
 // in the loop's body is being held, a fade's been started from one of its marker pads and that pad's still held, or
-// they've been latched. Muting the second loop, or unmuting the first, releases a latch.
+// they've been latched. The latch belongs to the loop: it's kept while the loop is switched off, so the settings are
+// back in force as soon as it's switched on again - along with a latched, repeating fade.
 // Also moves along any fade that's underway (see startLoop2Fade()).
 // Gets called regularly, as well as right after anything which might change the answer.
 void ArrangerView::updateLoop2Fx() {
@@ -2914,10 +2916,6 @@ void ArrangerView::updateLoop2Fx() {
 	// Latching and fades are for when the second loop is the one that's looping
 	bool available = canBeHeard && currentSong->isArrangerLoopOn(1);
 
-	if (!available) {
-		currentSong->arrangerLoop2FxLatched = false;
-	}
-
 	bool padDown = (loopLaneHeldLane == 1 && isLoopLanePadDown());
 	if (!padDown) {
 		loop2FadeFromHold = false;
@@ -2930,10 +2928,17 @@ void ArrangerView::updateLoop2Fx() {
 	bool shouldBeEngaged =
 	    (canBeHeard && bodyHeld) || (available && (currentSong->arrangerLoop2FxLatched || loop2FadeFromHold));
 
-	// Letting go ends a fade right there, unless latched. And saving the song can end one behind our back.
-	if (loop2Fade != Loop2Fade::NONE && (!shouldBeEngaged || !currentSong->arrangerLoop2FxFading)) {
+	// A latched, repeating fade is kept while the second loop is switched off, to set off again when it's back on
+	bool fadeIsKept =
+	    (loop2FadeRepeat && currentSong->arrangerLoop2FxLatched && currentSong->arrangerLoop2FxFadeRepeats);
+
+	// Letting go ends a fade right there, unless latched. So does switching the loop off, though a held pad may keep
+	// the settings in force - in full, then. And saving the song can end a fade behind our back.
+	if (loop2Fade != Loop2Fade::NONE && !fadeIsKept
+	    && (!available || !shouldBeEngaged || !currentSong->arrangerLoop2FxFading)) {
 		loop2Fade = Loop2Fade::NONE;
 		loop2FadeRepeat = false;
+		currentSong->endArrangerLoop2FxFade();
 	}
 
 	if (shouldBeEngaged != currentSong->arrangerLoop2FxEngaged) {
@@ -2951,6 +2956,23 @@ void ArrangerView::updateLoop2Fx() {
 	if (loop2Fade == Loop2Fade::NONE) {
 		return;
 	}
+
+	// A kept fade waits while the second loop is off. (A held pad may have the settings in force meanwhile - in full.)
+	if (fadeIsKept && !available) {
+		currentSong->endArrangerLoop2FxFade();
+		loop2FadeWaiting = true;
+		return;
+	}
+
+	// A kept fade that isn't underway. If it's been waiting for the loop, it sets off from its start. Otherwise (the
+	// song got saved) it carries on from where it was.
+	if (!currentSong->arrangerLoop2FxFading) {
+		if (loop2FadeWaiting) {
+			loop2FadeStartSample = AudioEngine::audioSampleTimer;
+		}
+		currentSong->beginArrangerLoop2FxFade();
+	}
+	loop2FadeWaiting = false;
 
 	// A repeating fade starts over each time the play-head comes back round to the start of the loop
 	if (loop2FadeRepeat && arrangement.hasPlaybackActive()) {

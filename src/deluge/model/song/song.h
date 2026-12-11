@@ -269,6 +269,9 @@ public:
 	bool arrangerLoop2FxValid = false; // Whether arrangerLoop2Fx has been given any values yet
 	bool arrangerLoop2FxEngaged = false;
 	bool arrangerLoop2FxLatched = false;
+	// A latched, repeating fade has been set going in this song. The fade itself is the arranger view's; this is how
+	// the view knows not to carry one over into another song. Not saved.
+	bool arrangerLoop2FxFadeRepeats = false;
 
 	// A fade between the song's own FX settings and the second loop's, while the latter are engaged. During one, the
 	// song's params hold in-between values, so the second loop's actual settings are kept here.

@@ -65,7 +65,7 @@ A loop goes round until you switch it off. It can be given a number of passes in
 - The count begins when the loop is switched on and when playback starts. A pass is counted each time the play-head reaches B.
 - Changing the number while the loop goes round: a loop that is counting carries on counting, and ends at the next B if the new number is already reached. A loop that was on "infinite" starts counting from then.
 - Each loop has its own number, saved with the song.
-- When the purple loop switches itself off, its latched FX end with it.
+- When the purple loop switches itself off, its latched FX end with it. The latch is remembered: they are back when the loop is switched on again.
 - A loop queued from the grid pads still takes over at B, and then plays its own number of passes.
 
 ### Copying the loop into the arrangement
@@ -144,6 +144,7 @@ Purple's FX need Arranger Loop and Arranger Loop 2+FX on, and `AFFECT ENTIRE` on
 - The purple body lights at full brightness while its FX are heard, also when the loop is switched off.
 - The green and red pads do not switch the FX on by themselves; they are the handles for fades.
 - If latching is not possible the display says why: "Loop 2 is muted" (`MUTE`) or "Needs affect-entire" (`AFEN`).
+- The latch belongs to the loop. Switching the purple loop off takes its FX out of force; switching it on again, from its lane or from its grid pad, brings them back as they were latched. `SHIFT` + tap unlatches, also while the loop is off. The latch is saved with the song.
 - While purple's FX are heard, the song's automation of those 25 parameters is set aside, so it cannot fight them. It comes back, at the right place, when you let go. Tempo automation keeps running.
 - While you hold a purple pad, `BACK` only resets the FX. It does not clear the arrangement.
 
@@ -162,6 +163,7 @@ A fade moves from the song's FX to purple's (fade in) or from purple's to the so
 - The second pad has to be inside the loop. If the loop is too narrow on screen, zoom in. The count is always in bars, whatever the zoom.
 - Letting go of the held marker ends the fade and returns to the song's FX at once, unless it is latched.
 - A latched fade out that is not repeating ends by itself and unlatches.
+- A latched, repeating fade is remembered while the purple loop is off, and sets off from its start when the loop is switched on again. It is not saved with the song.
 - Turning a gold knob during a fade takes that parameter out of the fade; the new value becomes purple's.
 - The display shows, for example, "FX fade in: 2 bars" (`IN 2`) or "FX fade out: loop" (`OUTL`).
 - Fades work with playback stopped too.
@@ -197,7 +199,7 @@ In the grid layout's right sidebar there is a yellow pad, third from the bottom,
 - With no arrangement, or no loop region, the `SONG` button flashes four times and nothing else happens.
 - Not available while recording: "Not while recording" (`CANT`).
 - To go back to the clips, launch a clip as usual.
-- Holding, latching and fading purple's FX is done in arranger view only.
+- Holding, latching and fading purple's FX is done in arranger view only. A latch set there comes back with the loop when its grid pad switches it on.
 
 ## Fugue
 

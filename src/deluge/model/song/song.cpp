@@ -1443,6 +1443,9 @@ weAreInArrangementEditorOrInClipInstance:
 		writer.writeOpeningTagBeginning("arrangerLoop2");
 		writer.writeAttribute("on", loop2.on);
 		writer.writeAttribute("coupled", loop2.coupled);
+		if (arrangerLoop2FxLatched) {
+			writer.writeAttribute("fxLatched", arrangerLoop2FxLatched);
+		}
 		if (loop2.numPasses) {
 			writer.writeAttribute("passes", loop2.numPasses);
 		}
@@ -1886,6 +1889,10 @@ unknownTag:
 					else if (!strcmp(tagName, "end")) {
 						arrangerLoops[1].end = std::max((int32_t)0, reader.readTagOrAttributeValueInt());
 						reader.exitTag("end");
+					}
+					else if (!strcmp(tagName, "fxLatched")) {
+						arrangerLoop2FxLatched = reader.readTagOrAttributeValueInt();
+						reader.exitTag("fxLatched");
 					}
 					else if (!strcmp(tagName, "passes")) {
 						arrangerLoops[1].numPasses = std::clamp<int32_t>(reader.readTagOrAttributeValueInt(), 0, 99);
