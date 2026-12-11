@@ -20,6 +20,7 @@
 #include "gui/menu_item/arpeggiator/sequence_length.h"
 #include "gui/menu_item/arpeggiator/step_repeat.h"
 #include "gui/menu_item/arpeggiator/sync.h"
+#include "gui/menu_item/arranger_loop/pin_lanes.h"
 #include "gui/menu_item/audio_clip/attack.h"
 #include "gui/menu_item/audio_clip/audio_source_selector.h"
 #include "gui/menu_item/audio_clip/reverse.h"
@@ -1847,6 +1848,7 @@ PLACE_SDRAM_BSS menu_item::Submenu kitGlobalFXStemExportMenu{
 };
 
 PLACE_SDRAM_BSS ActiveScaleMenu activeScaleMenu{STRING_FOR_ACTIVE_SCALES, ActiveScaleMenu::SONG};
+PLACE_SDRAM_BSS arranger_loop::PinLanes arrangerLoopPinLanesMenu{STRING_FOR_ARRANGER_LOOP_PIN_LANES};
 PLACE_SDRAM_BSS record::ThresholdMode songThresholdRecordingModeMenu{STRING_FOR_MODE, record::ThresholdMode::SONG};
 
 PLACE_SDRAM_BSS Submenu songThresholdRecordingSubmenu{
@@ -1868,6 +1870,7 @@ PLACE_SDRAM_BSS menu_item::Submenu soundEditorRootMenuSongView{
         &globalFXMenu,
         &swingIntervalMenu,
         &activeScaleMenu,
+        &arrangerLoopPinLanesMenu,
         &songThresholdRecordingSubmenu,
         &configureSongMacrosMenu,
         &midiLearnMenu,

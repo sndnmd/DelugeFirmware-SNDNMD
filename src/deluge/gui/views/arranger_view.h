@@ -140,7 +140,14 @@ public:
 	int32_t loopRepeatFlashEnd{};
 	uint32_t loopRepeatDoneTime{};
 	LoopMarker loopLanePressedMarker{LoopMarker::NONE}; // Marker on the held pad, if any
-	int32_t getLoopLaneYDisplay(int32_t lane = 0);
+	static constexpr int32_t kNumLoopLanes = 2;
+	int8_t loopLaneAuditionHeld{-1}; // Lane whose audition pad is being held down. -1 if none
+	void changeLoopLanePasses(int32_t lane, int32_t offset);
+	int32_t getNumLoopLanes();
+	// These two are asked from all over the view - one copy of each keeps that small
+	[[gnu::noinline]] int32_t getNumPinnedLoopLaneRows();
+	[[gnu::noinline]] int32_t getLoopLaneYDisplay(int32_t lane = 0);
+	void loopLanesPinnedChanged();
 	int32_t getLoopLaneFromYDisplay(int32_t yDisplay);
 	bool isHoldingLoopLane();
 	void updateLoop2Fx();

@@ -52,6 +52,22 @@ Tap the blinking marker again to cancel. If A would land on or after B (or B on 
 
 The view does not scroll along when the loop moves off the screen.
 
+### A set number of passes
+
+A loop goes round until you switch it off. It can be given a number of passes instead, the way a section has a number of repeats.
+
+| Do this | It does |
+|---|---|
+| Hold the lane's audition pad (the rightmost pad of its row) + turn `SELECT` | Sets the number: "Loop passes: infinite" (`INFI`), then 1, 2, 3 and so on up to 99 |
+
+- The loop plays its passage that many times. After the last pass it switches itself off and playback runs on past B.
+- 1 means: play through once, with no jump back.
+- The count begins when the loop is switched on and when playback starts. A pass is counted each time the play-head reaches B.
+- Changing the number while the loop goes round: a loop that is counting carries on counting, and ends at the next B if the new number is already reached. A loop that was on "infinite" starts counting from then.
+- Each loop has its own number, saved with the song.
+- When the purple loop switches itself off, its latched FX end with it.
+- A loop queued from the grid pads still takes over at B, and then plays its own number of passes.
+
 ### Copying the loop into the arrangement
 
 A passage you like can be put into the arrangement once more, directly after B. The rest of the song moves later to make room.
@@ -69,6 +85,19 @@ To call it off after the first press, let go of the pad.
 - Red in the preview is rare: an audio clip played backwards that would have to begin before the start of its sample. Afterwards the display says "Copied, some clips left out" (`PART`).
 - It cannot be undone, and it clears the undo history. To take a copy out again, delete that stretch of time the community firmware's way (`SHIFT` + turn ◄► in arranger view, playback stopped).
 - The new part lights up only if it is on screen. Zoom out first if you want to see it.
+
+### Keeping the lanes on screen
+
+The lanes sit below the bottom track and scroll with the tracks. In a song with many tracks they are out of sight as soon as you scroll up. They can be pinned instead:
+
+1. In arranger view press `SELECT` to open the song menu.
+2. Turn to "Pin loop lanes" (`PIN`) and press `SELECT`. Pressing again switches it off.
+
+- Pinned, the lanes stay on the bottom pad rows, yellow above purple. The tracks scroll in the rows above and disappear behind the lanes at the bottom.
+- That leaves seven rows for tracks, or six with the purple loop enabled.
+- The setting is saved with the song. A new song starts unpinned.
+- Everything you do on the lanes works the same either way.
+- Song view in rows: a clip cannot be dragged into the arrangement from a row the lanes are pinned to. The display says "Loop lanes are pinned here" (`LANE`); scroll the clip to a higher row first.
 
 ### Good to know
 

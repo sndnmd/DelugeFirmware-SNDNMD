@@ -1339,6 +1339,12 @@ weAreInArrangementEditorOrInClipInstance:
 		writer.writeAttribute("arrangerLoopStart", arrangerLoopStart);
 		writer.writeAttribute("arrangerLoopEnd", arrangerLoopEnd);
 	}
+	if (arrangerLoopLanesPinned) {
+		writer.writeAttribute("arrangerLoopLanesPinned", arrangerLoopLanesPinned);
+	}
+	if (arrangerLoopNumPasses[0]) {
+		writer.writeAttribute("arrangerLoopPasses", arrangerLoopNumPasses[0]);
+	}
 	if (!arrangerLoopOn) {
 		writer.writeAttribute("arrangerLoopOn", arrangerLoopOn);
 	}
@@ -1432,10 +1438,13 @@ weAreInArrangementEditorOrInClipInstance:
 
 	// Second arranger loop (community feature), if it's been touched at all.
 	// Its FX settings are stored by param name, so they survive params being added or reordered in later firmware.
-	if (arrangerLoop2On || !arrangerLoop2Coupled || arrangerLoop2FxValid) {
+	if (arrangerLoop2On || !arrangerLoop2Coupled || arrangerLoop2FxValid || arrangerLoopNumPasses[1]) {
 		writer.writeOpeningTagBeginning("arrangerLoop2");
 		writer.writeAttribute("on", arrangerLoop2On);
 		writer.writeAttribute("coupled", arrangerLoop2Coupled);
+		if (arrangerLoopNumPasses[1]) {
+			writer.writeAttribute("passes", arrangerLoopNumPasses[1]);
+		}
 		writer.writeAttribute("start", arrangerLoop2Start);
 		writer.writeAttribute("end", arrangerLoop2End);
 		if (arrangerLoop2FxValid) {
@@ -1849,6 +1858,16 @@ unknownTag:
 				reader.exitTag("arrangerLoopOn");
 			}
 
+			else if (!strcmp(tagName, "arrangerLoopPasses")) {
+				arrangerLoopNumPasses[0] = std::clamp<int32_t>(reader.readTagOrAttributeValueInt(), 0, 99);
+				reader.exitTag("arrangerLoopPasses");
+			}
+
+			else if (!strcmp(tagName, "arrangerLoopLanesPinned")) {
+				arrangerLoopLanesPinned = reader.readTagOrAttributeValueInt();
+				reader.exitTag("arrangerLoopLanesPinned");
+			}
+
 			else if (!strcmp(tagName, "arrangerLoop2")) {
 				while (*(tagName = reader.readNextTagOrAttributeName())) {
 					if (!strcmp(tagName, "on")) {
@@ -1866,6 +1885,10 @@ unknownTag:
 					else if (!strcmp(tagName, "end")) {
 						arrangerLoop2End = std::max((int32_t)0, reader.readTagOrAttributeValueInt());
 						reader.exitTag("end");
+					}
+					else if (!strcmp(tagName, "passes")) {
+						arrangerLoopNumPasses[1] = std::clamp<int32_t>(reader.readTagOrAttributeValueInt(), 0, 99);
+						reader.exitTag("passes");
 					}
 					else {
 						// Anything else should be one of its FX settings, named after the param
@@ -5042,6 +5065,7 @@ void Song::setArrangerLoopPoints(int32_t lane, int32_t start, int32_t end) {
 // Only one of the two loops can be on at a time
 void Song::setArrangerLoopOn(int32_t lane, bool on) {
 	arrangerLoopQueuedLane = -1; // Whatever was queued up, this outranks it
+	arrangerLoopPassesDone = 0;  // A loop with a number of passes counts them from when it's switched on
 	if (lane) {
 		arrangerLoop2On = on;
 		if (on) {

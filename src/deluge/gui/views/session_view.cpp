@@ -307,6 +307,13 @@ ActionResult SessionView::buttonAction(deluge::hid::Button b, bool on, bool inCa
 					return ActionResult::DEALT_WITH;
 				}
 
+				// The clip's row becomes its Output's row in the arranger - which can't be one that the arranger
+				// loop lanes are pinned to
+				if (selectedClipPressYDisplay < arrangerView.getNumPinnedLoopLaneRows()) {
+					display->displayPopup(l10n::get(l10n::String::STRING_FOR_ARRANGER_LOOP_LANES_PINNED_HERE));
+					return ActionResult::DEALT_WITH;
+				}
+
 				actionLogger.deleteAllLogs();
 
 				Clip* clip = getClipOnScreen(selectedClipYDisplay);

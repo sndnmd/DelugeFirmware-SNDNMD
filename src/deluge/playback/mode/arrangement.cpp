@@ -50,6 +50,7 @@ void Arrangement::setupPlayback() {
 
 	currentSong->setParamsInAutomationMode(true);
 	currentSong->arrangerLoopQueuedLane = -1;
+	currentSong->arrangerLoopPassesDone = 0;
 
 	// Rohan: It seems strange that I ever put this here. It's now also in PlaybackHandler::setupPlayback,
 	// so maybe extra unneeded here - but that's not the only place that calls us, so have left it in for now
@@ -188,6 +189,18 @@ void Arrangement::doTickForward(int32_t posIncrement) {
 			currentSong->setArrangerLoopOn(currentSong->arrangerLoopQueuedLane, true);
 			looping = getLoopPoints(&loopStart, &loopEnd);
 			uiNeedsRendering(&arrangerView, 0xFFFFFFFF, 0xFFFFFFFF);
+		}
+
+		// Or else the loop has just finished a pass. If it's been given a number of them and that was the last, it
+		// switches itself off, and playback runs on past B.
+		else {
+			int32_t lane = currentSong->arrangerLoopOn ? 0 : 1;
+			int32_t numPasses = currentSong->arrangerLoopNumPasses[lane];
+			if (numPasses && ++currentSong->arrangerLoopPassesDone >= numPasses) {
+				currentSong->setArrangerLoopOn(lane, false);
+				uiNeedsRendering(&arrangerView, 0xFFFFFFFF, 0xFFFFFFFF);
+				looping = false;
+			}
 		}
 
 		if (looping) {

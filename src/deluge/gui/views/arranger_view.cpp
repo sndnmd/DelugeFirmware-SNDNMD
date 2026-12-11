@@ -562,6 +562,7 @@ bool ArrangerView::opened() {
 	mustRedrawTickSquares = true;
 	loopMarkerSelected = LoopMarker::NONE;
 	loopLaneHeldX = -1;
+	loopLaneAuditionHeld = -1;
 
 	focusRegained();
 
@@ -619,13 +620,21 @@ void ArrangerView::repopulateOutputsOnScreen(bool doRender) {
 	// First, clear out the Outputs onscreen
 	memset(outputsOnScreen, 0, sizeof(outputsOnScreen));
 
+	// Arranger loop lanes pinned to the bottom rows: no Output ever shows on those, and the scroll stops while there's
+	// still an Output to be seen above them - so a row with nothing on it is never "under" a hidden Output
+	int32_t firstRow = getNumPinnedLoopLaneRows();
+	if (firstRow) {
+		currentSong->arrangementYScroll =
+		    std::min(currentSong->arrangementYScroll, currentSong->getNumOutputs() - 1 - firstRow);
+	}
+
 	Output* output = currentSong->firstOutput;
 	int32_t row = 0 - currentSong->arrangementYScroll;
 	while (output) {
 		if (row >= kDisplayHeight) {
 			break;
 		}
-		if (row >= 0) {
+		if (row >= firstRow) {
 			outputsOnScreen[row] = output;
 		}
 		row++;
@@ -1238,9 +1247,14 @@ ActionResult ArrangerView::handleAuditionPadAction(int32_t y, int32_t velocity, 
 		bool isReleaseOfHeldPad =
 		    (velocity == 0 && currentUIMode == UI_MODE_HOLDING_ARRANGEMENT_ROW_AUDITION && y == yPressedActual);
 		if (!isReleaseOfHeldPad) {
-			// Tracks show their name when you press here, so say what this row is
+			// Tracks show their name when you press here, so say what this row is. And while the pad is held,
+			// SELECT sets how many times the loop goes round - see selectEncoderAction().
 			if (velocity != 0) {
+				loopLaneAuditionHeld = loopLane;
 				displayLoopLaneName(loopLane);
+			}
+			else if (loopLaneAuditionHeld == loopLane) {
+				loopLaneAuditionHeld = -1;
 			}
 			return ActionResult::DEALT_WITH;
 		}
@@ -2064,9 +2078,10 @@ bool ArrangerView::transitionToArrangementEditor() {
 
 	int32_t outputIndex = currentSong->getOutputIndex(output);
 	int32_t yDisplay = outputIndex - currentSong->arrangementYScroll;
-	if (yDisplay < 0) {
-		currentSong->arrangementYScroll += yDisplay;
-		yDisplay = 0;
+	int32_t bottomRow = getNumPinnedLoopLaneRows(); // Arranger loop lanes pinned there - the Outputs begin above them
+	if (yDisplay < bottomRow) {
+		currentSong->arrangementYScroll += yDisplay - bottomRow;
+		yDisplay = bottomRow;
 	}
 	else if (yDisplay >= kDisplayHeight) {
 		currentSong->arrangementYScroll += (yDisplay - kDisplayHeight + 1);
@@ -2420,17 +2435,46 @@ bool ArrangerView::renderRow(ModelStack* modelStack, int32_t yDisplay, int32_t x
 	return true;
 }
 
-// The arranger loop lanes sit directly below the bottom-most Output, and scroll up and down along with the Outputs.
-// Lane 0 (community feature "Arranger Loop") comes first, then lane 1 ("Arranger Loop 2+FX") below it.
+// How many arranger loop lanes there are to show: none, lane 0 (community feature "Arranger Loop"), or that and lane 1
+// ("Arranger Loop 2+FX"). A further lane would get counted here.
+int32_t ArrangerView::getNumLoopLanes() {
+	if (!currentSong || !runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop)) {
+		return 0;
+	}
+	return runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop2Fx) ? 2 : 1;
+}
+
+// How many rows at the bottom of the screen the lanes have for good - "Pin loop lanes" in the song menu
+int32_t ArrangerView::getNumPinnedLoopLaneRows() {
+	return (currentSong && currentSong->arrangerLoopLanesPinned) ? getNumLoopLanes() : 0;
+}
+
+// The arranger loop lanes sit directly below the bottom-most Output, and scroll up and down along with the Outputs -
+// or, pinned, they stay on the bottom rows of the screen and the Outputs scroll above them.
+// Either way lane 0 comes first, then lane 1 below it.
 // Returns the row the lane is on - which may well be off the screen, and always is if its feature is switched off.
 int32_t ArrangerView::getLoopLaneYDisplay(int32_t lane) {
-	if (!currentSong || !runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop)) {
+	int32_t numLanes = getNumLoopLanes();
+	if (lane >= numLanes) {
 		return -1;
 	}
-	if (lane && !runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop2Fx)) {
-		return -1;
+	if (currentSong->arrangerLoopLanesPinned) {
+		return numLanes - 1 - lane;
 	}
 	return -1 - lane - currentSong->arrangementYScroll;
+}
+
+// "Pin loop lanes" has just been switched in the song menu
+void ArrangerView::loopLanesPinnedChanged() {
+	int32_t numRows = getNumPinnedLoopLaneRows();
+
+	// Just pinned, and all the Outputs fit above the lanes: sit the bottom one right on top of them
+	if (numRows && currentSong->getNumOutputs() <= kDisplayHeight - numRows
+	    && currentSong->arrangementYScroll > -numRows) {
+		currentSong->arrangementYScroll = -numRows;
+	}
+
+	repopulateOutputsOnScreen(true); // Whichever view the song menu was opened from gets redrawn
 }
 
 // "Loop" for the first loop, "Loop FX" for the second
@@ -2443,9 +2487,29 @@ void ArrangerView::displayLoopLaneName(int32_t lane) {
 	}
 }
 
+// How many times the loop goes round before it switches itself off and playback runs on past B. 0 is for ever.
+void ArrangerView::changeLoopLanePasses(int32_t lane, int32_t offset) {
+	int32_t numPasses = std::clamp<int32_t>(currentSong->arrangerLoopNumPasses[lane] + offset, 0, 99);
+	currentSong->arrangerLoopNumPasses[lane] = numPasses;
+
+	char buffer[32];
+	char* number = buffer;
+	if (display->haveOLED()) {
+		strcpy(buffer, deluge::l10n::get(deluge::l10n::String::STRING_FOR_ARRANGER_LOOP_PASSES));
+		number += strlen(buffer);
+	}
+	if (numPasses) {
+		intToString(numPasses, number);
+	}
+	else {
+		strcpy(number, deluge::l10n::get(deluge::l10n::String::STRING_FOR_ARRANGER_LOOP_PASSES_INFINITE));
+	}
+	display->displayPopup(buffer);
+}
+
 // Which loop lane is on this row of the screen, or -1 if none
 int32_t ArrangerView::getLoopLaneFromYDisplay(int32_t yDisplay) {
-	for (int32_t lane = 0; lane < 2; lane++) {
+	for (int32_t lane = 0; lane < kNumLoopLanes; lane++) {
 		if (yDisplay == getLoopLaneYDisplay(lane)) {
 			return lane;
 		}
@@ -2974,7 +3038,7 @@ void ArrangerView::loopPointsChanged() {
 	mustRedrawTickSquares = true;
 
 	// Both lanes, since the second one follows the first while they're coupled
-	for (int32_t lane = 0; lane < 2; lane++) {
+	for (int32_t lane = 0; lane < kNumLoopLanes; lane++) {
 		int32_t laneY = getLoopLaneYDisplay(lane);
 		if (laneY >= 0 && laneY < kDisplayHeight) {
 			uiNeedsRendering(this, 1 << laneY, 0);
@@ -3157,6 +3221,12 @@ ActionResult ArrangerView::timerCallback() {
 }
 
 void ArrangerView::selectEncoderAction(int8_t offset) {
+
+	// Arranger loop lane's audition pad held - the loop's number of passes, like a section's number of repeats
+	if (loopLaneAuditionHeld != -1) {
+		changeLoopLanePasses(loopLaneAuditionHeld, offset);
+		return;
+	}
 
 	Output* output = outputsOnScreen[yPressedEffective];
 
@@ -3686,7 +3756,8 @@ void ArrangerView::reassessWhetherDoingAutoScroll(int32_t pos) {
 
 ActionResult ArrangerView::verticalScrollOneSquare(int32_t direction) {
 	if (direction >= 0) { // Up
-		if (currentSong->arrangementYScroll >= currentSong->getNumOutputs() - 1) {
+		// (Arranger loop lanes pinned to the bottom rows: the top Output stops above them)
+		if (currentSong->arrangementYScroll >= currentSong->getNumOutputs() - 1 - getNumPinnedLoopLaneRows()) {
 			return ActionResult::DEALT_WITH;
 		}
 	}
@@ -4056,7 +4127,7 @@ void ArrangerView::tellMatrixDriverWhichRowsContainSomethingZoomable() {
 	}
 
 	// Arranger loop lanes scroll and zoom along with everything else
-	for (int32_t lane = 0; lane < 2; lane++) {
+	for (int32_t lane = 0; lane < kNumLoopLanes; lane++) {
 		int32_t loopLaneY = getLoopLaneYDisplay(lane);
 		if (loopLaneY >= 0 && loopLaneY < kDisplayHeight) {
 			PadLEDs::transitionTakingPlaceOnRow[loopLaneY] = true;

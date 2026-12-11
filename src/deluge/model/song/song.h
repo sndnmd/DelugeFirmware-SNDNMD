@@ -245,9 +245,14 @@ public:
 	bool arrangerAutoScrollModeActive;
 
 	// Arranger loop (community feature "Arranger Loop"). Saved with the song once changed from these defaults.
-	int32_t arrangerLoopStart = 0; // Point A, in arrangement ticks
-	int32_t arrangerLoopEnd = 0;   // Point B. 0 means "not set yet" - follow the end of the arrangement
-	bool arrangerLoopOn = true;    // The loop lane's "mute" state. When false, the arrangement doesn't loop
+	int32_t arrangerLoopStart = 0;        // Point A, in arrangement ticks
+	int32_t arrangerLoopEnd = 0;          // Point B. 0 means "not set yet" - follow the end of the arrangement
+	bool arrangerLoopOn = true;           // The loop lane's "mute" state. When false, the arrangement doesn't loop
+	bool arrangerLoopLanesPinned = false; // Lanes stay on the bottom rows of arranger view, not scrolling along
+	// How many times each loop goes round before it switches itself off and playback runs on. 0: until it's switched
+	// off by hand. And how many passes the loop that's on has done so far.
+	uint8_t arrangerLoopNumPasses[2] = {0, 0};
+	uint8_t arrangerLoopPassesDone = 0;
 
 	// Second arranger loop (community feature "Arranger Loop 2+FX"). Only one of the two loops can be on at a time.
 	// While "coupled", it has the same points as the first loop.
