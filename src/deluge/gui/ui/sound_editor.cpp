@@ -1351,8 +1351,6 @@ void SoundEditor::selectEncoderAction(int8_t offset) {
 		bool hadNoteTails;
 		SynthMode oldMode;
 		OscType oldOscTypes[kNumSources];
-		char modelStackMemory[MODEL_STACK_MAX_SIZE];
-		ModelStackWithSoundFlags* modelStack = getCurrentModelStack(modelStackMemory)->addSoundFlags();
 
 		if (currentSound) {
 			char modelStackMemory[MODEL_STACK_MAX_SIZE];
@@ -2099,7 +2097,10 @@ doMIDIOrCV:
 
 	// This isn't a very nice solution, but we have to set currentParamManager before calling
 	// checkPermissionToBeginSession(), because in a minority of cases, like "patch cable strength" / "modulation
-	// depth", it needs this.
+	// depth", it needs this. If permission is refused, the menu that's open stays open, so put these back - or it'd
+	// be left reading through another output's ParamManager (E411 if that has no patched params)
+	ParamManagerForTimeline* const previousParamManager = currentParamManager;
+	ModControllableAudio* const previousModControllable = currentModControllable;
 	currentParamManager = newParamManager;
 	// And we also have to set currentModControllable before focusing on the child item in a horizontal menu
 	currentModControllable = newModControllable;
@@ -2119,6 +2120,8 @@ doMIDIOrCV:
 	if (result == MenuPermission::NO) {
 		// The browser won't be opened so forget where maybeGetParentMenu() said to go once a file is chosen
 		sampleBrowser.clearMenuHeadingTo();
+		currentParamManager = previousParamManager;
+		currentModControllable = previousModControllable;
 		display->displayPopup(deluge::l10n::get(deluge::l10n::String::STRING_FOR_PARAMETER_NOT_APPLICABLE));
 		return false;
 	}
@@ -2312,30 +2315,25 @@ AudioFileHolder* SoundEditor::getCurrentAudioFileHolder() {
 }
 
 ModelStackWithThreeMainThings* SoundEditor::getCurrentModelStack(void* memory) {
-	InstrumentClip* clip = getCurrentInstrumentClip();
-	Instrument* instrument = getCurrentInstrument();
-
 	if (!rootUIIsClipMinderScreen()) {
 		return currentSong->setupModelStackWithSongAsTimelineCounter(memory);
 	}
-	else if (instrument->type == OutputType::KIT && clip->affectEntire) {
-		ModelStackWithTimelineCounter* modelStack = currentSong->setupModelStackWithCurrentClip(memory);
 
-		return modelStack->addOtherTwoThingsButNoNoteRow(currentModControllable, currentParamManager);
-	}
-	else {
-		NoteRow* noteRow = nullptr;
-		int32_t noteRowIndex;
-		if (instrument->type == OutputType::KIT) {
-			Drum* selectedDrum = ((Kit*)instrument)->selectedDrum;
-			if (selectedDrum) {
-				noteRow = clip->getNoteRowForDrum(selectedDrum, &noteRowIndex);
+	auto* modelStack = currentSong->setupModelStackWithCurrentClip(memory);
+	auto* clip = getCurrentClip();
+	if (clip && clip->type == ClipType::INSTRUMENT && clip->output && clip->output->type == OutputType::KIT
+	    && !static_cast<InstrumentClip*>(clip)->affectEntire) {
+		auto* drum = static_cast<Kit*>(clip->output)->selectedDrum;
+		if (drum) {
+			int32_t noteRowIndex;
+			auto* noteRow = static_cast<InstrumentClip*>(clip)->getNoteRowForDrum(drum, &noteRowIndex);
+			if (noteRow) {
+				return modelStack->addNoteRow(noteRowIndex, noteRow)
+				    ->addOtherTwoThings(currentModControllable, currentParamManager);
 			}
 		}
-
-		return setupModelStackWithThreeMainThingsIncludingNoteRow(memory, currentSong, getCurrentClip(), noteRowIndex,
-		                                                          noteRow, currentModControllable, currentParamManager);
 	}
+	return modelStack->addOtherTwoThingsButNoNoteRow(currentModControllable, currentParamManager);
 }
 
 void SoundEditor::mpeZonesPotentiallyUpdated() {
