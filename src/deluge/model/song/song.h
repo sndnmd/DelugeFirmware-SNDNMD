@@ -390,6 +390,7 @@ public:
 	void setArrangerLoopOn(int32_t lane, bool on);
 	void setArrangerLoop2FxEngaged(bool engage, bool forgetUndoSteps = true);
 	void resetArrangerLoop2Fx();
+	int32_t getArrangerLoop2FxIndex(int32_t paramId);
 	void beginArrangerLoop2FxFade();
 	void setArrangerLoop2FxFadeAmount(int32_t amount);
 	void endArrangerLoop2FxFade();

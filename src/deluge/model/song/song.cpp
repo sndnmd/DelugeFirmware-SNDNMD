@@ -1187,6 +1187,16 @@ static const std::array<uint8_t, Song::kNumArrangerLoop2FxParams> arrangerLoop2F
     params::UNPATCHED_PITCH_ADJUST,
 };
 
+// Where in arrangerLoop2Fx[] the second loop's setting for this song param is kept. -1 if it has none for it.
+int32_t Song::getArrangerLoop2FxIndex(int32_t paramId) {
+	for (int32_t i = 0; i < kNumArrangerLoop2FxParams; i++) {
+		if (arrangerLoop2FxParamIds[i] == paramId) {
+			return i;
+		}
+	}
+	return -1;
+}
+
 // Starts a fade between the song's own FX settings and the second arranger loop's. The latter have to be engaged
 // already, so right now the params hold the second loop's settings. Follow up with setArrangerLoop2FxFadeAmount().
 void Song::beginArrangerLoop2FxFade() {
@@ -1231,7 +1241,7 @@ void Song::setArrangerLoop2FxFadeAmount(int32_t amount) {
 
 		int32_t songValue = arrangerLoop2Fx[i].value; // The song's own value is what's stashed while we're engaged
 		int64_t distance = (int64_t)arrangerLoop2FxFadeLoop2Values[i] - songValue;
-		int32_t value = songValue + (int32_t)((distance * amount) >> 16);
+		int32_t value = (int32_t)(songValue + ((distance * amount) >> 16));
 
 		if (value != param->currentValue) {
 			param->currentValue = value;

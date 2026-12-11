@@ -225,6 +225,25 @@ ActionResult ArrangerView::buttonAction(deluge::hid::Button b, bool on, bool inC
 		return ActionResult::DEALT_WITH;
 	}
 
+	// Holding a pad inside an arranger loop and pressing SELECT puts the loop's passage into the arrangement once more,
+	// right after it. The first press shows what's about to be repeated: it pulses. The second press does it. Letting
+	// go of the loop's pad in between calls it off. Comes before SELECT's own job here, which is opening the song menu.
+	if (b == SELECT_ENC && on && !Buttons::isShiftButtonPressed() && isLoopLanePadDown()) {
+		if (!loopRepeatPreview) {
+			loopLaneHoldUsed = true;
+			loopLaneRecouplePending = false;
+			showLoopRepeatPreview(true);
+		}
+		else {
+			if (inCardRoutine) {
+				return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE;
+			}
+			showLoopRepeatPreview(false);
+			repeatLoop(loopLaneHeldLane);
+		}
+		return ActionResult::DEALT_WITH;
+	}
+
 	// Song button
 	if (b == SESSION_VIEW) {
 		if (on) {
@@ -2357,6 +2376,10 @@ bool ArrangerView::renderRow(ModelStack* modelStack, int32_t yDisplay, int32_t x
 		return false;
 	}
 
+	if (loopRepeatPreview || loopRepeatFlash) {
+		renderLoopRepeatPreview(output, xScroll, xZoom, imageThisRow, renderWidth);
+	}
+
 	if (drawGhostClipInstanceHere) {
 
 		int32_t xMovement =
@@ -2668,6 +2691,11 @@ void ArrangerView::loopLanePadReleased() {
 			loopPointsChanged();
 		}
 		display->displayPopup(display->haveOLED() ? "Loop 2 coupled" : "COUP");
+	}
+
+	// Let go while it was showing what SELECT would repeat - that's called off
+	if (loopRepeatPreview) {
+		showLoopRepeatPreview(false);
 	}
 
 	loopLaneHeldX = -1;
@@ -3786,6 +3814,11 @@ void ArrangerView::graphicsRoutine() {
 
 	if (display->haveOLED()) {
 		sessionView.displayPotentialTempoChange(this);
+	}
+
+	// Arranger loop - what SELECT is about to repeat pulses, and what it has just put in lights up once
+	if (loopRepeatPreview || loopRepeatDone) {
+		loopRepeatRoutine();
 	}
 
 	int32_t loopLaneY = getLoopLaneYDisplay(loopMarkerSelectedLane);

@@ -129,9 +129,16 @@ public:
 	int8_t loopLaneHeldX{-1}; // Pad inside a loop region that's being held down. -1 if none
 	int8_t loopLaneHeldY{-1};
 	int8_t loopLaneHeldLane{0};
-	bool loopLaneShiftTap{};                            // Held pad was pressed with SHIFT down
-	bool loopLaneHoldUsed{};                            // Held pad got used for PLAY or <>
-	bool loopLaneRecouplePending{};                     // <> pressed while holding the second loop
+	bool loopLaneShiftTap{};        // Held pad was pressed with SHIFT down
+	bool loopLaneHoldUsed{};        // Held pad got used for PLAY or <>
+	bool loopLaneRecouplePending{}; // <> pressed while holding the second loop
+	bool loopRepeatPreview{};       // SELECT pressed once: what it'll repeat pulses
+	bool loopRepeatPreviewBlinkOn{};
+	bool loopRepeatFlash{}; // Just repeated: what's new is lit up
+	bool loopRepeatDone{};  // ...and the display still says so
+	int32_t loopRepeatFlashStart{};
+	int32_t loopRepeatFlashEnd{};
+	uint32_t loopRepeatDoneTime{};
 	LoopMarker loopLanePressedMarker{LoopMarker::NONE}; // Marker on the held pad, if any
 	int32_t getLoopLaneYDisplay(int32_t lane = 0);
 	int32_t getLoopLaneFromYDisplay(int32_t yDisplay);
@@ -203,6 +210,10 @@ private:
 	void loopLanePadAction(int32_t lane, int32_t x, int32_t y);
 	void loopLanePadReleased();
 	void shiftLoop(int32_t lane, int32_t shift);
+	void repeatLoop(int32_t lane); // This and the next three are in arranger_loop_repeat.cpp
+	void showLoopRepeatPreview(bool show);
+	void loopRepeatRoutine();
+	void renderLoopRepeatPreview(Output* output, int32_t xScroll, uint32_t xZoom, RGB* image, int32_t renderWidth);
 	void loopLaneStatusPadAction(int32_t lane, int32_t y, UI* ui);
 	bool isLoopLanePadDown();
 	bool isAnyPadDownOnLoopLane(int32_t lane);

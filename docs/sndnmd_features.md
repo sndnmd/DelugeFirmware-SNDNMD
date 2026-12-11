@@ -52,6 +52,24 @@ Tap the blinking marker again to cancel. If A would land on or after B (or B on 
 
 The view does not scroll along when the loop moves off the screen.
 
+### Copying the loop into the arrangement
+
+A passage you like can be put into the arrangement once more, directly after B. The rest of the song moves later to make room.
+
+1. Hold a pad inside the loop.
+2. Press `SELECT`. Every part of a clip that will be copied pulses, and the display asks "Copy loop?" (`COPY`, blinking). Red marks what cannot be copied.
+3. Press `SELECT` again. The display shows "Loop copied" (`DONE`) and the new part lights up once.
+
+To call it off after the first press, let go of the pad.
+
+- The copy holds what the loop plays. A clip that runs past B is cut at B in the copy. A clip that comes in from before A is in the copy from A on, in phase; for that it gets a white clip of its own. Audio clips too.
+- The song's automation between A and B is copied as well.
+- The loop stays where it is. Two more presses put one more copy after B.
+- It works with playback stopped and while the arrangement plays, as long as the play-head has not reached B. After that: "Playing past the loop" (`PAST`). With record on: "Not while recording" (`CANT`).
+- Red in the preview is rare: an audio clip played backwards that would have to begin before the start of its sample. Afterwards the display says "Copied, some clips left out" (`PART`).
+- It cannot be undone, and it clears the undo history. To take a copy out again, delete that stretch of time the community firmware's way (`SHIFT` + turn ◄► in arranger view, playback stopped).
+- The new part lights up only if it is on screen. Zoom out first if you want to see it.
+
 ### Good to know
 
 - There is no looping while recording, resampling or exporting stems.
@@ -118,6 +136,18 @@ A fade moves from the song's FX to purple's (fade in) or from purple's to the so
 - Turning a gold knob during a fade takes that parameter out of the fade; the new value becomes purple's.
 - The display shows, for example, "FX fade in: 2 bars" (`IN 2`) or "FX fade out: loop" (`OUTL`).
 - Fades work with playback stopped too.
+
+### Copying the purple loop with its FX
+
+The purple loop is copied into the arrangement like the yellow one: hold a purple pad, press `SELECT` twice (see [Copying the loop into the arrangement](#copying-the-loop-into-the-arrangement)). If purple's FX are **latched** at that moment, they are written into the copy as song automation, so that the copy sounds the way the loop sounds as it goes round.
+
+- The display then asks "Copy loop with FX?" (`CPFX`).
+- Over the copy, each of the 25 parameters gets purple's value, and after the copy the song's value again. Song automation of these parameters inside the copy makes way for it. A parameter that is the same for purple and the song, and not automated, is left alone.
+- With a latched, repeating fade the fade is written instead: it sets off at the start of the copy, as it does each time the loop comes round. A fade longer than the loop gets as far as it gets.
+- The passage itself, between A and B, keeps the song's FX. Only the copy is changed.
+- You hear what was written once purple's FX are off: while they are heard, the song's automation of these parameters is set aside.
+- Only holding the pad, without a latch, gives a plain copy. For a plain copy while latched, copy the yellow loop (while the two are coupled it is the same passage).
+- The written parameters are automated in the song from then on.
 
 ### Undo
 
