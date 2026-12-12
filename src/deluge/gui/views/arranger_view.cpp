@@ -205,29 +205,34 @@ ActionResult ArrangerView::buttonAction(deluge::hid::Button b, bool on, bool inC
 
 	OutputType newOutputType;
 
-	// Holding the second arranger loop and pressing <> couples it to the first loop again - but only once the loop's
-	// pad is let go (see loopLanePadReleased()).
-	if (b == X_ENC && on && isNoUIModeActive() && loopLaneHeldLane == 1 && isHoldingLoopLane()) {
+	// Holding the second or third arranger loop and pressing <> couples it to the first loop again - but only once the
+	// loop's pad is let go (see loopLanePadReleased()).
+	if (b == X_ENC && on && isNoUIModeActive() && loopLaneHeldLane != 0 && isHoldingLoopLane()) {
 		loopLaneRecouplePending = true;
 		return ActionResult::DEALT_WITH;
 	}
 
-	// Holding the second arranger loop and pressing BACK sets its FX settings back to the song's own.
-	// This goes by any pad at all being down on the second loop's lane, and comes before everything else BACK does -
-	// in particular <> + BACK, which clears the whole arrangement.
-	if (b == BACK && isAnyPadDownOnLoopLane(1)) {
-		if (on) {
-			if (inCardRoutine) {
-				return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE;
+	// Holding the second or third arranger loop and pressing BACK sets its FX settings back to the song's own.
+	// This goes by any pad at all being down on that loop's lane, and comes before everything else BACK does - in
+	// particular <> + BACK, which clears the whole arrangement.
+	if (b == BACK) {
+		for (int32_t lane = 1; lane < kNumLoopLanes; lane++) {
+			if (!isAnyPadDownOnLoopLane(lane)) {
+				continue;
 			}
-			currentSong->resetArrangerLoop2Fx();
-			updateLoop2Fx(); // If they're in force right now, that starts over from the song's settings
-			view.setKnobIndicatorLevels();
-			loopLaneRecouplePending = false;
-			loopLaneHoldUsed = true;
-			display->displayPopup(display->haveOLED() ? "Loop 2 FX reset" : "RSET");
+			if (on) {
+				if (inCardRoutine) {
+					return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE;
+				}
+				currentSong->resetArrangerLoopFx(lane);
+				updateLoopFx(); // If they're in force right now, that starts over from the song's settings
+				view.setKnobIndicatorLevels();
+				loopLaneRecouplePending = false;
+				loopLaneHoldUsed = true;
+				displayLoopLanePopup(lane, "Loop 2 FX reset", "RSET");
+			}
+			return ActionResult::DEALT_WITH;
 		}
-		return ActionResult::DEALT_WITH;
 	}
 
 	// Holding a pad inside an arranger loop and pressing SELECT puts the loop's passage into the arrangement once more,
@@ -2449,13 +2454,17 @@ bool ArrangerView::renderRow(ModelStack* modelStack, int32_t yDisplay, int32_t x
 	return true;
 }
 
-// How many arranger loop lanes there are to show: none, lane 0 (community feature "Arranger Loop"), or that and lane 1
-// ("Arranger Loop 2+FX"). A further lane would get counted here.
+// How many arranger loop lanes there are to show: none, lane 0 (community feature "Arranger Loop"), that and lane 1
+// ("Arranger Loop 2+FX"), or those and lane 2 ("Arranger Loop 3+FX"). A loop whose lane isn't there doesn't loop, has
+// no pad in the grid, and its FX settings aren't heard.
 int32_t ArrangerView::getNumLoopLanes() {
 	if (!currentSong || !runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop)) {
 		return 0;
 	}
-	return runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop2Fx) ? 2 : 1;
+	if (!runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop2Fx)) {
+		return 1;
+	}
+	return runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop3Fx) ? 3 : 2;
 }
 
 // How many rows at the bottom of the screen the lanes have for good - "Pin loop lanes" in the song menu
@@ -2465,7 +2474,7 @@ int32_t ArrangerView::getNumPinnedLoopLaneRows() {
 
 // The arranger loop lanes sit directly below the bottom-most Output, and scroll up and down along with the Outputs -
 // or, pinned, they stay on the bottom rows of the screen and the Outputs scroll above them.
-// Either way lane 0 comes first, then lane 1 below it.
+// Either way lane 0 comes first, then lane 1 below it, then lane 2.
 // Returns the row the lane is on - which may well be off the screen, and always is if its feature is switched off.
 int32_t ArrangerView::getLoopLaneYDisplay(int32_t lane) {
 	int32_t numLanes = getNumLoopLanes();
@@ -2491,13 +2500,31 @@ void ArrangerView::loopLanesPinnedChanged() {
 	repopulateOutputsOnScreen(true); // Whichever view the song menu was opened from gets redrawn
 }
 
-// "Loop" for the first loop, "Loop FX" for the second
+// "Loop" for the first loop, "Loop FX" for the second, "Loop 3 FX" for the third
 void ArrangerView::displayLoopLaneName(int32_t lane) {
-	if (lane) {
+	if (lane == 2) {
+		display->displayPopup(display->haveOLED() ? "Loop 3 FX" : "LPF3");
+	}
+	else if (lane) {
 		display->displayPopup(display->haveOLED() ? "Loop FX" : "LPFX");
 	}
 	else {
 		display->displayPopup(deluge::l10n::get(deluge::l10n::String::STRING_FOR_LOOP));
+	}
+}
+
+// A popup about the second or third loop. On OLED those name the loop by its number: the text given begins "Loop 2",
+// and is shown like that for the second loop and as "Loop 3" for the third.
+void ArrangerView::displayLoopLanePopup(int32_t lane, char const* oledText, char const* sevenSegmentText) {
+	if (display->haveOLED()) {
+		char buffer[24];
+		strncpy(buffer, oledText, sizeof(buffer) - 1);
+		buffer[sizeof(buffer) - 1] = 0;
+		buffer[5] = '1' + lane;
+		display->displayPopup(buffer);
+	}
+	else {
+		display->displayPopup(sevenSegmentText);
 	}
 }
 
@@ -2578,8 +2605,11 @@ void ArrangerView::loopChainLearnButton(bool on) {
 	loopLaneAuditionHeld = -1;
 }
 
-// Yellow for the first loop, purple for the second
+// Yellow for the first loop, purple for the second, orange for the third
 RGB ArrangerView::getLoopLaneColour(int32_t lane) {
+	if (lane == 2) {
+		return colours::red_orange;
+	}
 	return lane ? RGB(128, 0, 255) : colours::yellow;
 }
 
@@ -2593,7 +2623,7 @@ int32_t ArrangerView::getLoopLaneFromYDisplay(int32_t yDisplay) {
 	return -1;
 }
 
-// Loop region in yellow (or purple for the second loop), with point A (start) in green and point B (end) in red.
+// Loop region in the loop's colour, with point A (start) in green and point B (end) in red.
 // B is drawn on the last square that's still inside the loop.
 void ArrangerView::renderLoopLane(int32_t lane, int32_t xScroll, uint32_t xZoom, RGB* image, int32_t renderWidth) {
 	int32_t loopStart = currentSong->getArrangerLoopStart(lane);
@@ -2611,8 +2641,8 @@ void ArrangerView::renderLoopLane(int32_t lane, int32_t xScroll, uint32_t xZoom,
 		bodyColour = fullBodyColour.dim(4);
 	}
 
-	// Second loop lights up fully while its FX settings are the ones you're hearing - muted or not
-	if (lane && currentSong->arrangerLoop2FxEngaged) {
+	// A loop with FX settings of its own lights up fully while those are the ones you're hearing - muted or not
+	if (lane && currentSong->arrangerLoopFxEngagedLane == lane) {
 		bodyColour = fullBodyColour;
 	}
 
@@ -2653,8 +2683,9 @@ void ArrangerView::renderLoopLane(int32_t lane, int32_t xScroll, uint32_t xZoom,
 // With no marker blinking, a pad inside the loop can also be held down: PLAY then starts from point A (see
 // PlaybackHandler), turning <> moves the whole loop (see horizontalEncoderAction()), and tapping a pad to the left or
 // right of the loop makes it jump there by its own length.
-// The second loop (lane 1) also: uses its own song FX settings for as long as it's held (see updateLoop2Fx()), latches
-// those with SHIFT + tap, and gets coupled to the first loop again with a press of <> while held (see buttonAction()).
+// The second and third loops (lanes 1 and 2) also: use their own song FX settings for as long as they're held (see
+// updateLoopFx()), latch those with SHIFT + tap, and get coupled to the first loop again with a press of <> while held
+// (see buttonAction()).
 void ArrangerView::loopLanePadAction(int32_t lane, int32_t x, int32_t y) {
 	bool shiftPressed = (lane && Buttons::isShiftButtonPressed());
 
@@ -2664,7 +2695,7 @@ void ArrangerView::loopLanePadAction(int32_t lane, int32_t x, int32_t y) {
 
 	if (squareStart < 0 || squareEnd <= squareStart) {
 		if (shiftPressed) {
-			toggleLoop2FxLatch();
+			toggleLoopFxLatch(lane);
 		}
 		return;
 	}
@@ -2678,13 +2709,13 @@ void ArrangerView::loopLanePadAction(int32_t lane, int32_t x, int32_t y) {
 	bool onEnd = (loopLength > 0 && loopEnd > squareStart && loopEnd <= squareEnd);
 	bool insideLoop = (loopLength > 0 && squareEnd > loopStart && squareStart < loopEnd);
 
-	// Second loop - with one of its two marker pads held down, another pad inside the loop starts a fade of its FX
-	// settings. Holding A fades them in, holding B fades them out. The other pad sets how long that takes: the
+	// Second or third loop - with one of its two marker pads held down, another pad inside the loop starts a fade of
+	// its FX settings. Holding A fades them in, holding B fades them out. The other pad sets how long that takes: the
 	// other marker's pad means the length of the loop, and otherwise it's a bar per pad counted from the held one,
 	// up to 4.
 	// With SHIFT, the fade also latches, and starts over each time the loop comes round.
-	if (lane && insideLoop && loopLaneHeldLane == 1 && loopLanePressedMarker != LoopMarker::NONE && x != loopLaneHeldX
-	    && isLoopLanePadDown()) {
+	if (lane && insideLoop && loopLaneHeldLane == lane && loopLanePressedMarker != LoopMarker::NONE
+	    && x != loopLaneHeldX && isLoopLanePadDown()) {
 		bool fadeOut = (loopLanePressedMarker == LoopMarker::END);
 		int32_t numBars = 0; // 0 means the length of the loop
 		bool valid = fadeOut ? onStart : onEnd;
@@ -2694,13 +2725,13 @@ void ArrangerView::loopLanePadAction(int32_t lane, int32_t x, int32_t y) {
 		}
 		if (valid) {
 			int32_t lengthTicks = numBars ? (numBars * (int32_t)currentSong->getBarLength()) : loopLength;
-			startLoop2Fade(fadeOut, numBars, lengthTicks, shiftPressed);
+			startLoopFxFade(lane, fadeOut, numBars, lengthTicks, shiftPressed);
 		}
 		loopLaneHoldUsed = true;
 		return;
 	}
 
-	// Second loop, with SHIFT - latch its FX settings on or off.
+	// Second or third loop, with SHIFT - latch its FX settings on or off.
 	// Except on a marker's pad, where this might be the start of SHIFT + A + another pad, above. So there, just
 	// start holding, and do the latching once the pad's let go if nothing else got pressed - see
 	// loopLanePadReleased().
@@ -2716,12 +2747,12 @@ void ArrangerView::loopLanePadAction(int32_t lane, int32_t x, int32_t y) {
 			lastInteractedArrangementPos = loopStart;
 		}
 		else {
-			toggleLoop2FxLatch();
+			toggleLoopFxLatch(lane);
 		}
 		return;
 	}
 
-	// A marker blinking on the other lane doesn't concern this one
+	// A marker blinking on another lane doesn't concern this one
 	LoopMarker markerSelectedHere = (loopMarkerSelectedLane == lane) ? loopMarkerSelected : LoopMarker::NONE;
 
 	switch (markerSelectedHere) {
@@ -2739,7 +2770,7 @@ void ArrangerView::loopLanePadAction(int32_t lane, int32_t x, int32_t y) {
 				loopLaneShiftTap = false;
 				loopLanePressedMarker = onStart ? LoopMarker::START : (onEnd ? LoopMarker::END : LoopMarker::NONE);
 				lastInteractedArrangementPos = loopStart; // Where PLAY will start from
-				updateLoop2Fx();
+				updateLoopFx();
 				displayLoopLaneName(lane);
 			}
 			return;
@@ -2811,10 +2842,10 @@ void ArrangerView::loopLanePadAction(int32_t lane, int32_t x, int32_t y) {
 
 // The pad that was holding a loop has been let go. If it was just a tap on a marker, that marker now starts blinking
 void ArrangerView::loopLanePadReleased() {
-	// SHIFT + tap on one of the second loop's marker pads, and nothing else got pressed meanwhile - latch
+	// SHIFT + tap on one of the second or third loop's marker pads, and nothing else got pressed meanwhile - latch
 	if (loopLaneShiftTap) {
 		if (!loopLaneHoldUsed) {
-			toggleLoop2FxLatch();
+			toggleLoopFxLatch(loopLaneHeldLane);
 		}
 	}
 	else if (loopLanePressedMarker != LoopMarker::NONE && !loopLaneHoldUsed) {
@@ -2824,13 +2855,14 @@ void ArrangerView::loopLanePadReleased() {
 		loopPointsChanged();
 	}
 
-	// <> got pressed while the second loop was held - couple it to the first loop again, now that it's been let go
-	if (loopLaneRecouplePending && loopLaneHeldLane == 1) {
-		if (!currentSong->arrangerLoops[1].coupled) {
-			currentSong->arrangerLoops[1].coupled = true;
+	// <> got pressed while the second or third loop was held - couple it to the first loop again, now that it's been
+	// let go
+	if (loopLaneRecouplePending && loopLaneHeldLane != 0) {
+		if (!currentSong->arrangerLoops[loopLaneHeldLane].coupled) {
+			currentSong->arrangerLoops[loopLaneHeldLane].coupled = true;
 			loopPointsChanged();
 		}
-		display->displayPopup(display->haveOLED() ? "Loop 2 coupled" : "COUP");
+		displayLoopLanePopup(loopLaneHeldLane, "Loop 2 coupled", "COUP");
 	}
 
 	// Let go while it was showing what SELECT would repeat - that's called off
@@ -2843,33 +2875,36 @@ void ArrangerView::loopLanePadReleased() {
 	loopLaneRecouplePending = false;
 	loopLaneShiftTap = false;
 
-	updateLoop2Fx(); // Second loop's FX settings fall back to the song's, unless latched
+	updateLoopFx(); // The loop's FX settings fall back to the song's, unless latched
 }
 
-// Latches the second loop's FX settings on or off
-void ArrangerView::toggleLoop2FxLatch() {
-	if (currentSong->arrangerLoop2FxLatched) {
-		currentSong->arrangerLoop2FxLatched = false;
-		display->displayPopup(display->haveOLED() ? "Loop 2 FX unlatched" : "OFF");
+// Latches the second or third loop's FX settings on or off
+void ArrangerView::toggleLoopFxLatch(int32_t lane) {
+	Song::ArrangerLoop& loop = currentSong->arrangerLoops[lane];
+	if (loop.fxLatched) {
+		loop.fxLatched = false;
+		displayLoopLanePopup(lane, "Loop 2 FX unlatched", "OFF");
 	}
-	else if (!currentSong->isArrangerLoopOn(1)) {
-		display->displayPopup(display->haveOLED() ? "Loop 2 is muted" : "MUTE");
+	else if (!loop.on) {
+		displayLoopLanePopup(lane, "Loop 2 is muted", "MUTE");
 	}
 	else if (!currentSong->affectEntire) {
 		display->displayPopup(display->haveOLED() ? "Needs affect-entire" : "AFEN");
 	}
 	else {
-		currentSong->arrangerLoop2FxLatched = true;
-		display->displayPopup(display->haveOLED() ? "Loop 2 FX latched" : "LTCH");
+		loop.fxLatched = true;
+		displayLoopLanePopup(lane, "Loop 2 FX latched", "LTCH");
 	}
-	updateLoop2Fx();
+	updateLoopFx();
 }
 
-// Starts fading the second loop's FX settings in (from the song's own settings) or out (back to them).
+// Starts fading the second or third loop's FX settings in (from the song's own settings) or out (back to them).
 // numBars is only for the display - 0 means the length of the loop.
-void ArrangerView::startLoop2Fade(bool fadeOut, int32_t numBars, int32_t lengthTicks, bool latchAndRepeat) {
-	if (!currentSong->isArrangerLoopOn(1)) {
-		display->displayPopup(display->haveOLED() ? "Loop 2 is muted" : "MUTE");
+void ArrangerView::startLoopFxFade(int32_t lane, bool fadeOut, int32_t numBars, int32_t lengthTicks,
+                                   bool latchAndRepeat) {
+	Song::ArrangerLoop& loop = currentSong->arrangerLoops[lane];
+	if (!loop.on) {
+		displayLoopLanePopup(lane, "Loop 2 is muted", "MUTE");
 		return;
 	}
 	if (!currentSong->affectEntire) {
@@ -2878,23 +2913,24 @@ void ArrangerView::startLoop2Fade(bool fadeOut, int32_t numBars, int32_t lengthT
 	}
 
 	if (latchAndRepeat) {
-		currentSong->arrangerLoop2FxLatched = true;
-		currentSong->arrangerLoop2FxFadeRepeats = true;
+		loop.fxLatched = true;
+		loop.fxFadeRepeats = true;
 	}
 
-	loop2Fade = fadeOut ? Loop2Fade::OUT : Loop2Fade::IN;
-	loop2FadeRepeat = latchAndRepeat;
-	loop2FadeFromHold = true;
-	loop2FadeStartSample = AudioEngine::audioSampleTimer;
-	loop2FadeLengthSamples =
+	LoopFxFadeState& fade = loopFxFades[lane];
+	fade.type = fadeOut ? LoopFxFade::OUT : LoopFxFade::IN;
+	fade.repeat = latchAndRepeat;
+	fade.lengthSamples =
 	    std::max<uint32_t>(1, (uint32_t)((float)lengthTicks * playbackHandler.getTimePerInternalTickFloat()));
-	loop2FadeLastLivePos = arrangement.hasPlaybackActive() ? arrangement.getLivePos() : 0;
+	loopFxFadeFromHold = true;
+	loopFxFadeStartSample = AudioEngine::audioSampleTimer;
+	loopFxFadeLastLivePos = arrangement.hasPlaybackActive() ? arrangement.getLivePos() : 0;
 
-	// A fade-out begins from the second loop's settings in full, so if they weren't engaged, they are now.
+	// A fade-out begins from the loop's settings in full, so if they weren't engaged, they are now.
 	// All of this happens in one go, so nothing's heard of the in-between steps.
-	currentSong->setArrangerLoop2FxEngaged(true);
-	currentSong->beginArrangerLoop2FxFade();
-	currentSong->setArrangerLoop2FxFadeAmount(fadeOut ? 65536 : 0);
+	currentSong->setArrangerLoopFxEngaged(lane);
+	currentSong->beginArrangerLoopFxFade();
+	currentSong->setArrangerLoopFxFadeAmount(fadeOut ? 65536 : 0);
 
 	if (display->haveOLED()) {
 		DEF_STACK_STRING_BUF(popupMsg, 40);
@@ -2922,24 +2958,20 @@ void ArrangerView::startLoop2Fade(bool fadeOut, int32_t numBars, int32_t lengthT
 		display->displayPopup(popupMsg);
 	}
 
-	updateLoop2Fx();
+	updateLoopFx();
 	view.setKnobIndicatorLevels();
-
-	int32_t laneY = getLoopLaneYDisplay(1);
-	if (laneY >= 0 && laneY < kDisplayHeight) {
-		uiNeedsRendering(this, 1 << laneY, 0);
-	}
+	redrawLoopLanes();
 }
 
-// A lane's "mute" pad. Only one of the two loops can be on at a time.
+// A lane's "mute" pad. Only one of the loops can be on at a time.
 void ArrangerView::loopLaneStatusPadAction(int32_t lane, int32_t y, UI* ui) {
 	currentSong->setArrangerLoopOn(lane, !currentSong->isArrangerLoopOn(lane));
 
-	updateLoop2Fx(); // Muting the second loop, or unmuting the first, makes its FX settings fall back to the song's
+	updateLoopFx(); // A loop with FX settings of its own going off makes those fall back to the song's
 	loopPointsChanged();
 
 	// May have been called for performance view or arranger automation view, which only show our sidebar.
-	// All rows, because the other lane's pad may have changed too.
+	// All rows, because the other lanes' pads may have changed too.
 	uiNeedsRendering(ui, 0, 0xFFFFFFFF);
 }
 
@@ -2973,130 +3005,148 @@ bool ArrangerView::isHoldingLoopLane() {
 	return holding;
 }
 
-// Decides whether the second loop's own song FX settings should be the ones in force right now, and swaps them in or
-// out if that's changed. They're in force while the second loop is switched on, affect-entire is on, and either: a pad
-// in the loop's body is being held, a fade's been started from one of its marker pads and that pad's still held, or
-// they've been latched. The latch belongs to the loop: it's kept while the loop is switched off, so the settings are
-// back in force as soon as it's switched on again - along with a latched, repeating fade.
-// Also moves along any fade that's underway (see startLoop2Fade()).
+// Decides which loop's own song FX settings - the second's, the third's or neither's - should be the ones in force
+// right now, and swaps them in or out if that's changed. A loop's are in force while affect-entire is on and a pad in
+// the loop's body is being held, whether the loop is switched on or not. That outranks everything else, for as long
+// as it's held. Otherwise, the settings of the loop that's switched on are in force if they've been latched, or if a
+// fade's been started from one of its marker pads and that pad's still held.
+// The latch belongs to the loop: it's kept while the loop is switched off, so the settings are back in force as soon
+// as it's switched on again - along with a latched, repeating fade.
+// Also moves along any fade that's underway (see startLoopFxFade()).
 // Gets called regularly, as well as right after anything which might change the answer.
-void ArrangerView::updateLoop2Fx() {
+void ArrangerView::updateLoopFx() {
 	if (!currentSong || sdRoutineLock) {
 		return;
 	}
 
-	bool canBeHeard = runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop)
-	                  && runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop2Fx)
-	                  && currentSong->affectEntire;
+	// The lanes that are there, of which those after the first have FX settings - which need affect-entire
+	int32_t numLanes = currentSong->affectEntire ? getNumLoopLanes() : 0;
 
-	// Latching and fades are for when the second loop is the one that's looping
-	bool available = canBeHeard && currentSong->isArrangerLoopOn(1);
-
-	bool padDown = (loopLaneHeldLane == 1 && isLoopLanePadDown());
-	if (!padDown) {
-		loop2FadeFromHold = false;
+	// Latching and fades are for the loop that's looping. 0 if that's none of those with FX settings
+	int32_t laneOn = currentSong->getArrangerLoopThatsOn();
+	if (laneOn >= numLanes || laneOn < 0) {
+		laneOn = 0;
 	}
 
-	// The two marker pads don't engage anything by themselves - they're what fades get started from
-	bool bodyHeld = (padDown && loopLanePressedMarker == LoopMarker::NONE);
-
-	// Holding its body brings its FX settings in even while it's muted - to hear them and set them up beforehand
-	bool shouldBeEngaged =
-	    (canBeHeard && bodyHeld) || (available && (currentSong->arrangerLoop2FxLatched || loop2FadeFromHold));
-
-	// A latched, repeating fade is kept while the second loop is switched off, to set off again when it's back on
-	bool fadeIsKept =
-	    (loop2FadeRepeat && currentSong->arrangerLoop2FxLatched && currentSong->arrangerLoop2FxFadeRepeats);
-
-	// Letting go ends a fade right there, unless latched. So does switching the loop off, though a held pad may keep
-	// the settings in force - in full, then. And saving the song can end a fade behind our back.
-	if (loop2Fade != Loop2Fade::NONE && !fadeIsKept
-	    && (!available || !shouldBeEngaged || !currentSong->arrangerLoop2FxFading)) {
-		loop2Fade = Loop2Fade::NONE;
-		loop2FadeRepeat = false;
-		currentSong->endArrangerLoop2FxFade();
+	// The loop with FX settings that's got a pad held down, or 0
+	int32_t heldLane = isLoopLanePadDown() ? loopLaneHeldLane : 0;
+	if (!heldLane) {
+		loopFxFadeFromHold = false;
 	}
 
-	if (shouldBeEngaged != currentSong->arrangerLoop2FxEngaged) {
-		currentSong->setArrangerLoop2FxEngaged(shouldBeEngaged);
+	// Whose settings should be in force. The two marker pads don't engage anything by themselves - they're what fades
+	// get started from. Holding a loop's body brings its FX settings in even while it's muted - to hear them and set
+	// them up beforehand
+	int32_t lane = 0;
+	if (heldLane && heldLane < numLanes && loopLanePressedMarker == LoopMarker::NONE) {
+		lane = heldLane;
+	}
+	else if (laneOn && (currentSong->arrangerLoops[laneOn].fxLatched || (loopFxFadeFromHold && heldLane == laneOn))) {
+		lane = laneOn;
+	}
+
+	LoopFxFadeState* fade = nullptr; // The one that gets to run now, if any
+	for (int32_t l = 1; l < kNumLoopLanes; l++) {
+		LoopFxFadeState& thisFade = loopFxFades[l];
+		if (thisFade.type == LoopFxFade::NONE) {
+			continue;
+		}
+		Song::ArrangerLoop& loop = currentSong->arrangerLoops[l];
+		bool isEngaged = (currentSong->arrangerLoopFxEngagedLane == l);
+
+		// A fade runs while its loop is the one switched on and its settings are the ones in force
+		bool canRun = (l == laneOn && l == lane);
+
+		// A latched, repeating fade is kept while it can't, to set off again when it can
+		bool isKept = (thisFade.repeat && loop.fxLatched && loop.fxFadeRepeats);
+
+		// Letting go ends a fade right there, unless latched. So does switching the loop off, though a held pad may
+		// keep the settings in force - in full, then. And saving the song can end a fade behind our back.
+		if (!isKept && (!canRun || !isEngaged || !currentSong->arrangerLoopFxFading)) {
+			thisFade.type = LoopFxFade::NONE;
+			thisFade.repeat = false;
+		}
+
+		// A kept fade waits. (A held pad may have the loop's settings in force meanwhile - in full.)
+		else if (!canRun) {
+			thisFade.waiting = true;
+		}
+
+		else {
+			fade = &thisFade;
+			continue;
+		}
+
+		if (isEngaged) {
+			currentSong->endArrangerLoopFxFade();
+		}
+	}
+
+	if (lane != currentSong->arrangerLoopFxEngagedLane) {
+		currentSong->setArrangerLoopFxEngaged(lane);
 
 		// The gold knobs' values just changed under the user's fingers
 		view.setKnobIndicatorLevels();
-
-		int32_t laneY = getLoopLaneYDisplay(1);
-		if (laneY >= 0 && laneY < kDisplayHeight) {
-			uiNeedsRendering(this, 1 << laneY, 0);
-		}
+		redrawLoopLanes();
 	}
 
-	if (loop2Fade == Loop2Fade::NONE) {
+	if (!fade) {
 		return;
 	}
 
-	// A kept fade waits while the second loop is off. (A held pad may have the settings in force meanwhile - in full.)
-	if (fadeIsKept && !available) {
-		currentSong->endArrangerLoop2FxFade();
-		loop2FadeWaiting = true;
-		return;
-	}
-
-	// A kept fade that isn't underway. If it's been waiting for the loop, it sets off from its start. Otherwise (the
-	// song got saved) it carries on from where it was.
-	if (!currentSong->arrangerLoop2FxFading) {
-		if (loop2FadeWaiting) {
-			loop2FadeStartSample = AudioEngine::audioSampleTimer;
+	// A kept fade that isn't underway. If it's been waiting, it sets off from its start. Otherwise (the song got
+	// saved) it carries on from where it was.
+	if (!currentSong->arrangerLoopFxFading) {
+		if (fade->waiting) {
+			loopFxFadeStartSample = AudioEngine::audioSampleTimer;
 		}
-		currentSong->beginArrangerLoop2FxFade();
+		currentSong->beginArrangerLoopFxFade();
 	}
-	loop2FadeWaiting = false;
+	fade->waiting = false;
 
 	// A repeating fade starts over each time the play-head comes back round to the start of the loop
-	if (loop2FadeRepeat && arrangement.hasPlaybackActive()) {
+	if (fade->repeat && arrangement.hasPlaybackActive()) {
 		int32_t livePos = arrangement.getLivePos();
-		if (livePos < loop2FadeLastLivePos) {
-			loop2FadeStartSample = AudioEngine::audioSampleTimer;
+		if (livePos < loopFxFadeLastLivePos) {
+			loopFxFadeStartSample = AudioEngine::audioSampleTimer;
 		}
-		loop2FadeLastLivePos = livePos;
+		loopFxFadeLastLivePos = livePos;
 	}
 
-	uint32_t elapsed = AudioEngine::audioSampleTimer - loop2FadeStartSample;
+	uint32_t elapsed = AudioEngine::audioSampleTimer - loopFxFadeStartSample;
 
 	// Still underway
-	if (elapsed < loop2FadeLengthSamples) {
-		int32_t amount = ((uint64_t)elapsed << 16) / loop2FadeLengthSamples;
-		currentSong->setArrangerLoop2FxFadeAmount((loop2Fade == Loop2Fade::OUT) ? (65536 - amount) : amount);
+	if (elapsed < fade->lengthSamples) {
+		int32_t amount = ((uint64_t)elapsed << 16) / fade->lengthSamples;
+		currentSong->setArrangerLoopFxFadeAmount((fade->type == LoopFxFade::OUT) ? (65536 - amount) : amount);
 	}
 
 	// Faded all the way in
-	else if (loop2Fade == Loop2Fade::IN) {
-		if (loop2FadeRepeat) {
-			currentSong->setArrangerLoop2FxFadeAmount(65536); // And wait here til the loop comes round
+	else if (fade->type == LoopFxFade::IN) {
+		if (fade->repeat) {
+			currentSong->setArrangerLoopFxFadeAmount(65536); // And wait here til the loop comes round
 		}
 		else {
-			currentSong->endArrangerLoop2FxFade();
-			loop2Fade = Loop2Fade::NONE;
+			currentSong->endArrangerLoopFxFade();
+			fade->type = LoopFxFade::NONE;
 		}
 	}
 
 	// Faded all the way out, and repeating - wait here, at the song's own settings, til the loop comes round
-	else if (loop2FadeRepeat) {
-		currentSong->setArrangerLoop2FxFadeAmount(0);
+	else if (fade->repeat) {
+		currentSong->setArrangerLoopFxFadeAmount(0);
 	}
 
 	// Faded all the way out - we're at the song's own settings, and that's the end of any latch.
 	// If the pad's still held, it stays like this until that's let go.
 	else {
-		currentSong->setArrangerLoop2FxFadeAmount(0);
-		currentSong->arrangerLoop2FxLatched = false;
-		if (!loop2FadeFromHold) {
-			loop2Fade = Loop2Fade::NONE;
-			currentSong->setArrangerLoop2FxEngaged(false);
+		currentSong->setArrangerLoopFxFadeAmount(0);
+		currentSong->arrangerLoops[lane].fxLatched = false;
+		if (!loopFxFadeFromHold) {
+			fade->type = LoopFxFade::NONE;
+			currentSong->setArrangerLoopFxEngaged(0);
 			view.setKnobIndicatorLevels();
-
-			int32_t laneY = getLoopLaneYDisplay(1);
-			if (laneY >= 0 && laneY < kDisplayHeight) {
-				uiNeedsRendering(this, 1 << laneY, 0);
-			}
+			redrawLoopLanes();
 		}
 	}
 }
@@ -3135,7 +3185,11 @@ void ArrangerView::loopPointsChanged() {
 
 	mustRedrawTickSquares = true;
 
-	// Both lanes, since the second one follows the first while they're coupled
+	redrawLoopLanes(); // All of them, since the later ones follow the first while they're coupled
+}
+
+// Has the loop lanes' rows drawn again, wherever those are on the screen
+void ArrangerView::redrawLoopLanes() {
 	for (int32_t lane = 0; lane < kNumLoopLanes; lane++) {
 		int32_t laneY = getLoopLaneYDisplay(lane);
 		if (laneY >= 0 && laneY < kDisplayHeight) {

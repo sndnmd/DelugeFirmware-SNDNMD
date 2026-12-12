@@ -228,9 +228,9 @@ void UITimerManager::routine() {
 					if (uartGetTxBufferSpace(UART_ITEM_PIC_PADS) > kNumBytesInColUpdateMessage) {
 						getCurrentUI()->graphicsRoutine();
 					}
-					// Second arranger loop's FX settings fall back to the song's when its pad is let go, its lane
+					// An arranger loop's own FX settings fall back to the song's when its pad is let go, its lane
 					// muted, etc. - in whatever view that happens
-					arrangerView.updateLoop2Fx();
+					arrangerView.updateLoopFx();
 					setTimer(TimerName::GRAPHICS_ROUTINE, 15);
 					break;
 

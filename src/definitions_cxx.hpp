@@ -1102,9 +1102,9 @@ enum GridDefaultActiveMode : uint8_t {
 
 // mapping of grid modes to y axis
 enum GridMode : uint8_t {
-	Unassigned0,
-	ARRANGER_LOOP_FX, // Second arranger loop (community feature "Arranger Loop 2+FX")
-	ARRANGER_LOOP,    // First arranger loop (community feature "Arranger Loop")
+	ARRANGER_LOOP_FX_2, // Third arranger loop (community feature "Arranger Loop 3+FX")
+	ARRANGER_LOOP_FX,   // Second arranger loop (community feature "Arranger Loop 2+FX")
+	ARRANGER_LOOP,      // First arranger loop (community feature "Arranger Loop"). The others count down from it
 	MAGENTA,
 	RED,
 	Unassigned5,

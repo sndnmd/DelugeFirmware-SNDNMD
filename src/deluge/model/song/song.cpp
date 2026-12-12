@@ -1157,9 +1157,9 @@ void Song::writeTemplateSong(const char* templatePath) {
 	                                      "\n</song>\n");
 }
 
-// The song params which the second arranger loop has its own settings for: everything the gold knobs reach at song
-// level, apart from tempo (which has to keep following the song) and stutter.
-static const std::array<uint8_t, Song::kNumArrangerLoop2FxParams> arrangerLoop2FxParamIds = {
+// The song params which the second and third arranger loops have their own settings for: everything the gold knobs
+// reach at song level, apart from tempo (which has to keep following the song) and stutter.
+static const std::array<uint8_t, Song::kNumArrangerLoopFxParams> arrangerLoopFxParamIds = {
     params::UNPATCHED_BASS,
     params::UNPATCHED_TREBLE,
     params::UNPATCHED_BASS_FREQ,
@@ -1187,67 +1187,71 @@ static const std::array<uint8_t, Song::kNumArrangerLoop2FxParams> arrangerLoop2F
     params::UNPATCHED_PITCH_ADJUST,
 };
 
-// Where in arrangerLoop2Fx[] the second loop's setting for this song param is kept. -1 if it has none for it.
-int32_t Song::getArrangerLoop2FxIndex(int32_t paramId) {
-	for (int32_t i = 0; i < kNumArrangerLoop2FxParams; i++) {
-		if (arrangerLoop2FxParamIds[i] == paramId) {
+// The tags that the loops after the first are saved under
+static char const* const arrangerLoopTagNames[Song::kNumArrangerLoops - 1] = {"arrangerLoop2", "arrangerLoop3"};
+
+// Where in a loop's fx[] its setting for this song param is kept. -1 if the loops have none for it.
+int32_t Song::getArrangerLoopFxIndex(int32_t paramId) {
+	for (int32_t i = 0; i < kNumArrangerLoopFxParams; i++) {
+		if (arrangerLoopFxParamIds[i] == paramId) {
 			return i;
 		}
 	}
 	return -1;
 }
 
-// Starts a fade between the song's own FX settings and the second arranger loop's. The latter have to be engaged
-// already, so right now the params hold the second loop's settings. Follow up with setArrangerLoop2FxFadeAmount().
-void Song::beginArrangerLoop2FxFade() {
-	if (!arrangerLoop2FxEngaged) {
+// Starts a fade between the song's own FX settings and those of the arranger loop whose settings are engaged - so
+// right now the params hold that loop's settings. Follow up with setArrangerLoopFxFadeAmount().
+void Song::beginArrangerLoopFxFade() {
+	if (!arrangerLoopFxEngagedLane) {
 		return;
 	}
-	endArrangerLoop2FxFade(); // In case one was already underway
+	endArrangerLoopFxFade(); // In case one was already underway
 
 	UnpatchedParamSet* unpatchedParams = paramManager.getUnpatchedParamSet();
-	for (int32_t i = 0; i < kNumArrangerLoop2FxParams; i++) {
-		int32_t value = unpatchedParams->params[arrangerLoop2FxParamIds[i]].currentValue;
-		arrangerLoop2FxFadeLoop2Values[i] = value;
-		arrangerLoop2FxFadeLastWritten[i] = value;
+	for (int32_t i = 0; i < kNumArrangerLoopFxParams; i++) {
+		int32_t value = unpatchedParams->params[arrangerLoopFxParamIds[i]].currentValue;
+		arrangerLoopFxFadeValues[i] = value;
+		arrangerLoopFxFadeLastWritten[i] = value;
 	}
-	arrangerLoop2FxFadeParamsGrabbed = 0;
-	arrangerLoop2FxFading = true;
+	arrangerLoopFxFadeParamsGrabbed = 0;
+	arrangerLoopFxFading = true;
 }
 
-// Sets where the fade's at: 0 is the song's own settings, 65536 the second arranger loop's.
-// If a knob gets turned during the fade, that param drops out of it, and what it got turned to becomes the second
-// loop's setting for it - just like turning a knob while those settings are engaged normally.
-void Song::setArrangerLoop2FxFadeAmount(int32_t amount) {
-	if (!arrangerLoop2FxFading || !arrangerLoop2FxEngaged) {
+// Sets where the fade's at: 0 is the song's own settings, 65536 the arranger loop's.
+// If a knob gets turned during the fade, that param drops out of it, and what it got turned to becomes the loop's
+// setting for it - just like turning a knob while those settings are engaged normally.
+void Song::setArrangerLoopFxFadeAmount(int32_t amount) {
+	if (!arrangerLoopFxFading || !arrangerLoopFxEngagedLane) {
 		return;
 	}
 
 	UnpatchedParamSet* unpatchedParams = paramManager.getUnpatchedParamSet();
+	AutoParamState* songStates = arrangerLoops[arrangerLoopFxEngagedLane].fx; // Stashed there while we're engaged
 	bool anyChange = false;
 
-	for (int32_t i = 0; i < kNumArrangerLoop2FxParams; i++) {
-		if (arrangerLoop2FxFadeParamsGrabbed & (1 << i)) {
+	for (int32_t i = 0; i < kNumArrangerLoopFxParams; i++) {
+		if (arrangerLoopFxFadeParamsGrabbed & (1 << i)) {
 			continue;
 		}
 
-		AutoParam* param = &unpatchedParams->params[arrangerLoop2FxParamIds[i]];
+		AutoParam* param = &unpatchedParams->params[arrangerLoopFxParamIds[i]];
 
-		if (param->currentValue != arrangerLoop2FxFadeLastWritten[i]) {
-			arrangerLoop2FxFadeLoop2Values[i] = param->currentValue;
-			arrangerLoop2FxFadeParamsGrabbed |= (1 << i);
+		if (param->currentValue != arrangerLoopFxFadeLastWritten[i]) {
+			arrangerLoopFxFadeValues[i] = param->currentValue;
+			arrangerLoopFxFadeParamsGrabbed |= (1 << i);
 			continue;
 		}
 
-		int32_t songValue = arrangerLoop2Fx[i].value; // The song's own value is what's stashed while we're engaged
-		int64_t distance = (int64_t)arrangerLoop2FxFadeLoop2Values[i] - songValue;
+		int32_t songValue = songStates[i].value;
+		int64_t distance = (int64_t)arrangerLoopFxFadeValues[i] - songValue;
 		int32_t value = (int32_t)(songValue + ((distance * amount) >> 16));
 
 		if (value != param->currentValue) {
 			param->currentValue = value;
 			anyChange = true;
 		}
-		arrangerLoop2FxFadeLastWritten[i] = value;
+		arrangerLoopFxFadeLastWritten[i] = value;
 	}
 
 	if (anyChange) {
@@ -1255,38 +1259,40 @@ void Song::setArrangerLoop2FxFadeAmount(int32_t amount) {
 	}
 }
 
-// Ends a fade, leaving the params holding the second arranger loop's actual settings
-void Song::endArrangerLoop2FxFade() {
-	if (!arrangerLoop2FxFading) {
+// Ends a fade, leaving the params holding the arranger loop's actual settings
+void Song::endArrangerLoopFxFade() {
+	if (!arrangerLoopFxFading) {
 		return;
 	}
-	arrangerLoop2FxFading = false;
+	arrangerLoopFxFading = false;
 
-	if (!arrangerLoop2FxEngaged) {
+	if (!arrangerLoopFxEngagedLane) {
 		return;
 	}
 
 	UnpatchedParamSet* unpatchedParams = paramManager.getUnpatchedParamSet();
-	for (int32_t i = 0; i < kNumArrangerLoop2FxParams; i++) {
-		if (!(arrangerLoop2FxFadeParamsGrabbed & (1 << i))) {
-			unpatchedParams->params[arrangerLoop2FxParamIds[i]].currentValue = arrangerLoop2FxFadeLoop2Values[i];
+	for (int32_t i = 0; i < kNumArrangerLoopFxParams; i++) {
+		if (!(arrangerLoopFxFadeParamsGrabbed & (1 << i))) {
+			unpatchedParams->params[arrangerLoopFxParamIds[i]].currentValue = arrangerLoopFxFadeValues[i];
 		}
 	}
 	view.notifyParamAutomationOccurred(&paramManager, true);
 }
 
-// Makes the second arranger loop's FX settings the same as the song's own again. If they're engaged, this
-// disengages them - the caller can engage them afresh, at which point they get copied from the song.
-void Song::resetArrangerLoop2Fx() {
-	setArrangerLoop2FxEngaged(false);
-	arrangerLoop2FxValid = false;
+// Makes an arranger loop's FX settings the same as the song's own again. If they're engaged, this disengages them -
+// the caller can engage them afresh, at which point they get copied from the song.
+void Song::resetArrangerLoopFx(int32_t lane) {
+	if (arrangerLoopFxEngagedLane == lane) {
+		setArrangerLoopFxEngaged(0);
+	}
+	arrangerLoops[lane].fxValid = false;
 }
 
 void Song::writeToFile() {
 
-	// The second arranger loop's FX settings must not get saved as the song's own
-	bool reEngageArrangerLoop2Fx = arrangerLoop2FxEngaged;
-	setArrangerLoop2FxEngaged(false, false);
+	// An arranger loop's FX settings must not get saved as the song's own
+	int32_t reEngageArrangerLoopFx = arrangerLoopFxEngagedLane;
+	setArrangerLoopFxEngaged(0, false);
 
 	setupClipIndexesForSaving();
 	Serializer& writer = GetSerializer();
@@ -1444,29 +1450,31 @@ weAreInArrangementEditorOrInClipInstance:
 	GlobalEffectableForClip::writeParamTagsToFile(writer, &paramManager, true, valuesForOverride);
 	writer.writeClosingTag("songParams");
 
-	// Second arranger loop (community feature), if it's been touched at all.
-	// Its FX settings are stored by param name, so they survive params being added or reordered in later firmware.
-	ArrangerLoop& loop2 = arrangerLoops[1];
-	if (loop2.on || !loop2.coupled || arrangerLoop2FxValid || loop2.numPasses) {
-		writer.writeOpeningTagBeginning("arrangerLoop2");
-		writer.writeAttribute("on", loop2.on);
-		writer.writeAttribute("coupled", loop2.coupled);
-		if (arrangerLoop2FxLatched) {
-			writer.writeAttribute("fxLatched", arrangerLoop2FxLatched);
-		}
-		if (loop2.numPasses) {
-			writer.writeAttribute("passes", loop2.numPasses);
-		}
-		writer.writeAttribute("start", loop2.start);
-		writer.writeAttribute("end", loop2.end);
-		if (arrangerLoop2FxValid) {
-			for (int32_t i = 0; i < kNumArrangerLoop2FxParams; i++) {
-				char const* name = params::paramNameForFile(params::Kind::UNPATCHED_GLOBAL,
-				                                            params::UNPATCHED_START + arrangerLoop2FxParamIds[i]);
-				writer.writeAttributeHex(name, arrangerLoop2Fx[i].value, 8);
+	// The arranger loops after the first (community features), each if it's been touched at all.
+	// Their FX settings are stored by param name, so they survive params being added or reordered in later firmware.
+	for (int32_t lane = 1; lane < kNumArrangerLoops; lane++) {
+		ArrangerLoop& loop = arrangerLoops[lane];
+		if (loop.on || !loop.coupled || loop.fxValid || loop.numPasses) {
+			writer.writeOpeningTagBeginning(arrangerLoopTagNames[lane - 1]);
+			writer.writeAttribute("on", loop.on);
+			writer.writeAttribute("coupled", loop.coupled);
+			if (loop.fxLatched) {
+				writer.writeAttribute("fxLatched", loop.fxLatched);
 			}
+			if (loop.numPasses) {
+				writer.writeAttribute("passes", loop.numPasses);
+			}
+			writer.writeAttribute("start", loop.start);
+			writer.writeAttribute("end", loop.end);
+			if (loop.fxValid) {
+				for (int32_t i = 0; i < kNumArrangerLoopFxParams; i++) {
+					char const* name = params::paramNameForFile(params::Kind::UNPATCHED_GLOBAL,
+					                                            params::UNPATCHED_START + arrangerLoopFxParamIds[i]);
+					writer.writeAttributeHex(name, loop.fx[i].value, 8);
+				}
+			}
+			writer.closeTag();
 		}
-		writer.closeTag();
 	}
 
 	writer.writeArrayStart("instruments");
@@ -1602,9 +1610,7 @@ weAreInArrangementEditorOrInClipInstance:
 
 	writer.writeClosingTag("song", true, true);
 
-	if (reEngageArrangerLoop2Fx) {
-		setArrangerLoop2FxEngaged(true, false);
-	}
+	setArrangerLoopFxEngaged(reEngageArrangerLoopFx, false);
 }
 
 Error Song::readFromFile(Deserializer& reader) {
@@ -1890,54 +1896,49 @@ unknownTag:
 				reader.exitTag("arrangerLoopLanesPinned");
 			}
 
-			else if (!strcmp(tagName, "arrangerLoop2")) {
+			else if (int32_t lane = getArrangerLoopLaneFromTagName(tagName)) {
+				ArrangerLoop& loop = arrangerLoops[lane];
 				while (*(tagName = reader.readNextTagOrAttributeName())) {
 					if (!strcmp(tagName, "on")) {
-						arrangerLoops[1].on = reader.readTagOrAttributeValueInt();
+						loop.on = reader.readTagOrAttributeValueInt();
 						reader.exitTag("on");
 					}
 					else if (!strcmp(tagName, "coupled")) {
-						arrangerLoops[1].coupled = reader.readTagOrAttributeValueInt();
+						loop.coupled = reader.readTagOrAttributeValueInt();
 						reader.exitTag("coupled");
 					}
 					else if (!strcmp(tagName, "start")) {
-						arrangerLoops[1].start = std::max((int32_t)0, reader.readTagOrAttributeValueInt());
+						loop.start = std::max((int32_t)0, reader.readTagOrAttributeValueInt());
 						reader.exitTag("start");
 					}
 					else if (!strcmp(tagName, "end")) {
-						arrangerLoops[1].end = std::max((int32_t)0, reader.readTagOrAttributeValueInt());
+						loop.end = std::max((int32_t)0, reader.readTagOrAttributeValueInt());
 						reader.exitTag("end");
 					}
 					else if (!strcmp(tagName, "fxLatched")) {
-						arrangerLoop2FxLatched = reader.readTagOrAttributeValueInt();
+						loop.fxLatched = reader.readTagOrAttributeValueInt();
 						reader.exitTag("fxLatched");
 					}
 					else if (!strcmp(tagName, "passes")) {
-						arrangerLoops[1].numPasses = std::clamp<int32_t>(reader.readTagOrAttributeValueInt(), 0, 99);
+						loop.numPasses = std::clamp<int32_t>(reader.readTagOrAttributeValueInt(), 0, 99);
 						reader.exitTag("passes");
 					}
 					else {
 						// Anything else should be one of its FX settings, named after the param
-						int32_t p = params::fileStringToParam(params::Kind::UNPATCHED_GLOBAL, tagName, false)
-						            - params::UNPATCHED_START;
-						int32_t whichFxParam = -1;
-						for (int32_t i = 0; i < kNumArrangerLoop2FxParams; i++) {
-							if (arrangerLoop2FxParamIds[i] == p) {
-								whichFxParam = i;
-								break;
-							}
-						}
+						int32_t whichFxParam = getArrangerLoopFxIndex(
+						    params::fileStringToParam(params::Kind::UNPATCHED_GLOBAL, tagName, false)
+						    - params::UNPATCHED_START);
 
 						if (whichFxParam != -1) {
 							// If we don't get given all of them, the rest are whatever the song's own settings are
-							if (!arrangerLoop2FxValid) {
-								for (int32_t j = 0; j < kNumArrangerLoop2FxParams; j++) {
-									arrangerLoop2Fx[j].value =
-									    paramManager.getUnpatchedParamSet()->getValue(arrangerLoop2FxParamIds[j]);
+							if (!loop.fxValid) {
+								for (int32_t j = 0; j < kNumArrangerLoopFxParams; j++) {
+									loop.fx[j].value =
+									    paramManager.getUnpatchedParamSet()->getValue(arrangerLoopFxParamIds[j]);
 								}
-								arrangerLoop2FxValid = true;
+								loop.fxValid = true;
 							}
-							arrangerLoop2Fx[whichFxParam].value = reader.readTagOrAttributeValueHex(0);
+							loop.fx[whichFxParam].value = reader.readTagOrAttributeValueHex(0);
 							reader.exitTag();
 						}
 						else {
@@ -1945,7 +1946,7 @@ unknownTag:
 						}
 					}
 				}
-				reader.exitTag("arrangerLoop2");
+				reader.exitTag(arrangerLoopTagNames[lane - 1]);
 			}
 
 			else if (!strcmp(tagName, "timePerTimerTick")) {
@@ -5178,18 +5179,29 @@ int32_t Song::getArrangerLoopThatsOn() {
 	return -1;
 }
 
-// Switches the song's FX params between the song's own settings and the second arranger loop's.
-// Engaging swaps the second loop's values in and stashes the song's values - along with any automation, so that it
-// can't fight the second loop's settings. From then on, knob turns land in the second loop's settings.
+// Which loop (after the first) one of these tags in the song file is for. 0 if it isn't one of them.
+int32_t Song::getArrangerLoopLaneFromTagName(char const* tagName) {
+	for (int32_t lane = 1; lane < kNumArrangerLoops; lane++) {
+		if (!strcmp(tagName, arrangerLoopTagNames[lane - 1])) {
+			return lane;
+		}
+	}
+	return 0;
+}
+
+// Sets whose settings the song's FX params hold: those of this arranger loop (the second or third), or with 0 the
+// song's own. Engaging a loop's swaps its values in and stashes the song's values - along with any automation, so that
+// it can't fight the loop's settings. From then on, knob turns land in the loop's settings.
 // Disengaging swaps everything back, and the song's automation picks up again from wherever playback is.
+// Going from one loop's settings to the other's does the one and then the other.
 //
 // The undo and redo logs hold snapshots of params' values and automation, and reverting a step swaps its snapshot
 // with whatever the param holds right then. A snapshot of one of these params taken on the other side of this switch
-// would land in the wrong set of settings - e.g. the second loop's value and empty automation in place of the song's
-// own. So those snapshots get forgotten here, unless the caller is only switching away briefly and coming straight
-// back (forgetUndoSteps = false). Everything else in the logs stays.
-void Song::setArrangerLoop2FxEngaged(bool engage, bool forgetUndoSteps) {
-	if (engage == arrangerLoop2FxEngaged) {
+// would land in the wrong set of settings - e.g. a loop's value and empty automation in place of the song's own. So
+// those snapshots get forgotten here, unless the caller is only switching away briefly and coming straight back
+// (forgetUndoSteps = false). Everything else in the logs stays.
+void Song::setArrangerLoopFxEngaged(int32_t lane, bool forgetUndoSteps) {
+	if (lane == arrangerLoopFxEngagedLane) {
 		return;
 	}
 
@@ -5205,7 +5217,7 @@ void Song::setArrangerLoop2FxEngaged(bool engage, bool forgetUndoSteps) {
 					if (thisCons->type == Consequence::PARAM_CHANGE) {
 						ConsequenceParamChange* paramChange = (ConsequenceParamChange*)thisCons;
 						isOurs = (paramChange->modelStack.paramCollection == unpatchedParams)
-						         && std::ranges::contains(arrangerLoop2FxParamIds, paramChange->modelStack.paramId);
+						         && std::ranges::contains(arrangerLoopFxParamIds, paramChange->modelStack.paramId);
 					}
 
 					if (isOurs) {
@@ -5222,46 +5234,53 @@ void Song::setArrangerLoop2FxEngaged(bool engage, bool forgetUndoSteps) {
 		}
 	}
 
-	// If we're part-way through a fade, the params need to hold the second loop's actual settings again before
+	// If we're part-way through a fade, the params need to hold the engaged loop's actual settings again before
 	// those get stashed
-	if (!engage) {
-		endArrangerLoop2FxFade();
-	}
+	endArrangerLoopFxFade();
 
 	char modelStackMemory[MODEL_STACK_MAX_SIZE];
 	ModelStackWithThreeMainThings* modelStack = setupModelStackWithSongAsTimelineCounter(modelStackMemory);
 
-	for (int32_t i = 0; i < kNumArrangerLoop2FxParams; i++) {
-		ModelStackWithAutoParam* modelStackWithParam =
-		    modelStack->getUnpatchedAutoParamFromId(arrangerLoop2FxParamIds[i]);
-		if (!modelStackWithParam || !modelStackWithParam->autoParam) {
+	// First whatever loop's settings are engaged get swapped out, then the new ones in
+	for (int32_t engage = 0; engage < 2; engage++) {
+		int32_t whichLane = engage ? lane : arrangerLoopFxEngagedLane;
+		if (!whichLane) {
 			continue;
 		}
-		AutoParam* param = modelStackWithParam->autoParam;
+		ArrangerLoop& loop = arrangerLoops[whichLane];
 
-		// First time ever - the second loop starts out with the song's settings as they are now
-		if (engage && !arrangerLoop2FxValid) {
-			arrangerLoop2Fx[i].value = param->getCurrentValue();
+		for (int32_t i = 0; i < kNumArrangerLoopFxParams; i++) {
+			ModelStackWithAutoParam* modelStackWithParam =
+			    modelStack->getUnpatchedAutoParamFromId(arrangerLoopFxParamIds[i]);
+			if (!modelStackWithParam || !modelStackWithParam->autoParam) {
+				continue;
+			}
+			AutoParam* param = modelStackWithParam->autoParam;
+
+			// First time ever - the loop starts out with the song's settings as they are now
+			if (engage && !loop.fxValid) {
+				loop.fx[i].value = param->getCurrentValue();
+			}
+
+			param->swapState(&loop.fx[i], modelStackWithParam);
+
+			if (engage) {
+				param->cancelOverriding();
+			}
+			else {
+				// The loop only keeps values - drop any automation that got recorded while it was engaged
+				loop.fx[i].nodes.empty();
+			}
 		}
 
-		param->swapState(&arrangerLoop2Fx[i], modelStackWithParam);
+		loop.fxValid = true;
+		arrangerLoopFxEngagedLane = engage ? lane : 0;
 
-		if (engage) {
-			param->cancelOverriding();
+		// The song's automation is back, but the values we just restored are from when we engaged. Catch up.
+		if (!engage && this == currentSong && currentPlaybackMode == &arrangement
+		    && playbackHandler.isEitherClockActive()) {
+			paramManager.setPlayPos(arrangement.getLivePos(), modelStack, false);
 		}
-		else {
-			// The second loop only keeps values - drop any automation that got recorded while it was engaged
-			arrangerLoop2Fx[i].nodes.empty();
-		}
-	}
-
-	arrangerLoop2FxValid = true;
-	arrangerLoop2FxEngaged = engage;
-
-	// The song's automation is back, but the values we just restored are from when we engaged. Catch up.
-	if (!engage && this == currentSong && currentPlaybackMode == &arrangement
-	    && playbackHandler.isEitherClockActive()) {
-		paramManager.setPlayPos(arrangement.getLivePos(), modelStack, false);
 	}
 }
 
@@ -5273,10 +5292,10 @@ void Song::setParamsInAutomationMode(bool newState) {
 
 	paramsInAutomationMode = newState;
 
-	// This is all about the song's own values, so if the second arranger loop's FX settings are swapped in right now,
-	// swap them out while we're at it
-	bool reEngageArrangerLoop2Fx = arrangerLoop2FxEngaged;
-	setArrangerLoop2FxEngaged(false, false);
+	// This is all about the song's own values, so if an arranger loop's FX settings are swapped in right now, swap them
+	// out while we're at it
+	int32_t reEngageArrangerLoopFx = arrangerLoopFxEngagedLane;
+	setArrangerLoopFxEngaged(0, false);
 
 	UnpatchedParamSet* unpatchedParams = paramManager.getUnpatchedParamSet();
 
@@ -5300,9 +5319,7 @@ void Song::setParamsInAutomationMode(bool newState) {
 		}
 	}
 
-	if (reEngageArrangerLoop2Fx) {
-		setArrangerLoop2FxEngaged(true, false);
-	}
+	setArrangerLoopFxEngaged(reEngageArrangerLoopFx, false);
 
 	view.notifyParamAutomationOccurred(&paramManager, true);
 }

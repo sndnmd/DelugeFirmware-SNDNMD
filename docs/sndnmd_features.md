@@ -1,11 +1,12 @@
 # SNDNMD features
 
-This fork is the Deluge community firmware, branch `release/1.3`, with five additions:
+This fork is the Deluge community firmware, branch `release/1.3`, with six additions:
 
 | Feature | What it is for | Switched on by |
 |---|---|---|
 | [Arranger Loop](#arranger-loop) | Loop a passage of the arrangement between two markers | Community feature `Arranger Loop` (`ARLO`) |
 | [Loop 2 with FX](#loop-2-with-fx) | A second loop with its own song FX settings, and fades into and out of them | Community feature `Arranger Loop 2+FX` (`ARFX`) |
+| [Loop 3 with FX](#loop-3-with-fx) | A third loop, the same as the second, with FX settings of its own | Community feature `Arranger Loop 3+FX` (`ARF3`) |
 | [Fugue](#fugue) | Three layers that vary a pattern, written with one press | Community feature `Fugue` (`FUGU`) |
 | [Chord strum](#chord-strum) | Strummed chords in keyboard view | Choosing the sidebar column `Strum` or `Strum sync` |
 | [Pattern roll](#pattern-roll) | Swap a kit row's pattern for a random one from a folder, while playing | Community feature `Pattern Roll` (`PROL`) |
@@ -21,9 +22,10 @@ Names in `CAPS` after a text are what the 7-segment display shows.
 - **Fugue** (`FUGU`)
 - **Arranger Loop** (`ARLO`)
 - **Arranger Loop 2+FX** (`ARFX`): needs Arranger Loop on as well
+- **Arranger Loop 3+FX** (`ARF3`): needs Arranger Loop 2+FX on as well
 - **Pattern Roll** (`PROL`)
 
-All four are off by default. The last three are at the end of the list. Chord strum has no switch.
+All five are off by default. The last four are at the end of the list. Chord strum has no switch.
 
 ## Arranger Loop
 
@@ -114,8 +116,8 @@ The lanes sit below the bottom track and scroll with the tracks. In a song with 
 1. In arranger view press `SELECT` to open the song menu.
 2. Turn to "Pin loop lanes" (`PIN`) and press `SELECT`. Pressing again switches it off.
 
-- Pinned, the lanes stay on the bottom pad rows, yellow above purple. The tracks scroll in the rows above and disappear behind the lanes at the bottom.
-- That leaves seven rows for tracks, or six with the purple loop enabled.
+- Pinned, the lanes stay on the bottom pad rows: yellow, then purple, then orange at the very bottom. The tracks scroll in the rows above and disappear behind the lanes at the bottom.
+- That leaves seven rows for tracks, six with the purple loop enabled, five with the orange one as well.
 - The setting is saved with the song. A new song starts unpinned.
 - Everything you do on the lanes works the same either way.
 - Song view in rows: a clip cannot be dragged into the arrangement from a row the lanes are pinned to. The display says "Loop lanes are pinned here" (`LANE`); scroll the clip to a higher row first.
@@ -131,7 +133,7 @@ The lanes sit below the bottom track and scroll with the tracks. In a song with 
 
 With `Arranger Loop 2+FX` on, a second lane appears below the first. Its loop is **purple**, with a green A and a red B like the first.
 
-- Only one of the two loops can be on. Switching one on switches the other off; both can be off. At first the yellow one is on.
+- Only one of the loops can be on. Switching one on switches the others off; all can be off. At first the yellow one is on.
 - When the purple loop is on, playback loops its region.
 - At first the purple loop is **coupled**: it has the yellow loop's A and B and follows it. Setting a marker of its own, moving it or making it jump uncouples it.
 - To couple it again: hold a purple pad, press ◄►, let go of the pad. The display shows "Loop 2 coupled" (`COUP`).
@@ -207,12 +209,12 @@ Switching purple's FX on or off forgets the undo steps of those 25 parameters, s
 
 ### Loop pads in song view (grid layout)
 
-In the grid layout's right sidebar there is a yellow pad, third from the bottom, and with Loop 2+FX on a purple pad below it.
+In the grid layout's right sidebar there is a yellow pad, third from the bottom, with Loop 2+FX on a purple pad below it, and with Loop 3+FX on an orange pad below that.
 
 | When | Pressing a loop pad |
 |---|---|
-| Clips are playing | Switches that loop on and arms the switch to the arrangement: when the current clips finish, the arrangement starts at the loop's A and loops. The pad blinks while it waits; press it again to cancel, or the other pad to change target |
-| The arrangement plays and the other loop is going round | Queues this loop; it takes over at the current loop's B. Press again to cancel |
+| Clips are playing | Switches that loop on and arms the switch to the arrangement: when the current clips finish, the arrangement starts at the loop's A and loops. The pad blinks while it waits; press it again to cancel, or another loop's pad to change target |
+| The arrangement plays and another loop is going round | Queues this loop; it takes over at the current loop's B. Press again to cancel |
 | The arrangement plays without looping | Switches the loop on at once |
 | Stopped | Selects that loop |
 
@@ -221,7 +223,24 @@ In the grid layout's right sidebar there is a yellow pad, third from the bottom,
 - Not available while recording: "Not while recording" (`CANT`).
 - To go back to the clips, launch a clip as usual.
 - With `LEARN` held the loop pads set things up and start nothing: tapping them in order sets the loop chain, and holding one while turning `SELECT` sets that loop's number of passes, both as in arranger view.
-- Holding, latching and fading purple's FX is done in arranger view only. A latch set there comes back with the loop when its grid pad switches it on.
+- Holding, latching and fading a loop's FX is done in arranger view only. A latch set there comes back with the loop when its grid pad switches it on.
+
+## Loop 3 with FX
+
+With `Arranger Loop 3+FX` on as well, a third lane appears below the purple one. Its loop is **orange**, with a green A and a red B. It is the purple loop once more, with settings of its own:
+
+- Everything in [Loop 2 with FX](#loop-2-with-fx) holds for it in the same way: coupled to the yellow loop at first, its own values for the same 25 parameters, hold to hear them, `SHIFT` + tap to latch, fades from its green and red pads, `BACK` to reset, a number of passes, the loop copy with its FX, a pad in the grid.
+- Its name on the display is "Loop 3 FX" (`LPF3`). The messages say "Loop 3" where purple's say "Loop 2", for example "Loop 3 FX latched". On the 7-segment display they are the same for both.
+- Each of the two loops has its own latch and its own remembered fade.
+- In the grid layout its pad is the bottom one of the sidebar, below the purple pad.
+
+**Only one set of FX is heard at a time.**
+
+- The FX in force are those of the loop that is switched on, if they are latched.
+- Holding a pad in the body of the purple or the orange loop outranks that for as long as you hold, whichever of the two is switched on. Letting go hands back to the latched loop's FX, or to the song's.
+- A latched, repeating fade waits while another loop's FX are held in, and sets off from its start afterwards.
+
+A use for coupling: leave all three loops coupled, so they are the same passage, and give purple and orange different FX. A [loop chain](#the-loop-chain) of yellow, purple, orange then plays the passage with the song's FX, with purple's and with orange's, one after the other, with nothing copied.
 
 ## Fugue
 
@@ -330,7 +349,7 @@ Every kit row remembers its own pool. The pools are saved with the song.
 
 ## Song files
 
-Songs saved with this build carry a few extra entries: the two loops and purple's FX, the strum settings of a clip, and each kit row's pool. They are only written once the feature has been used, so an untouched song is saved exactly as before. Community firmware 1.3 skips entries it does not know, so these songs still load there, without the extras.
+Songs saved with this build carry a few extra entries: the loops with their FX, the loop chain, the strum settings of a clip, and each kit row's pool. They are only written once the feature has been used, so an untouched song is saved exactly as before. Community firmware 1.3 skips entries it does not know, so these songs still load there, without the extras.
 
 ## Building
 

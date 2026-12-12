@@ -2263,12 +2263,15 @@ void SessionView::graphicsRoutine() {
 
 		// Arranger loop pads in the sidebar - redraw them whenever they should look different, which includes
 		// blinking while one's waiting to take over
-		uint8_t arrangerLoopPads = (gridArrangerLoopPadLit(0) ? 1 : 0) | (gridArrangerLoopPadLit(1) ? 2 : 0)
-		                           | (gridArrangerLoopPadExists(0) ? 4 : 0) | (gridArrangerLoopPadExists(1) ? 8 : 0);
+		uint8_t arrangerLoopPads = 0;
+		for (int32_t lane = 0; lane < ArrangerView::kNumLoopLanes; lane++) {
+			arrangerLoopPads = (arrangerLoopPads << 2) | (gridArrangerLoopPadLit(lane) ? 1 : 0)
+			                   | (gridArrangerLoopPadExists(lane) ? 2 : 0);
+		}
 		if (arrangerLoopPads != gridArrangerLoopPadsLastRendered) {
 			gridArrangerLoopPadsLastRendered = arrangerLoopPads;
 			if (getCurrentUI() == this) {
-				uiNeedsRendering(this, 0, (1 << GridMode::ARRANGER_LOOP) | (1 << GridMode::ARRANGER_LOOP_FX));
+				uiNeedsRendering(this, 0, (2 << GridMode::ARRANGER_LOOP) - 1); // Their rows: from the bottom up to it
 			}
 		}
 
@@ -3390,17 +3393,13 @@ void SessionView::gridRenderActionModes(int32_t y, RGB image[][kDisplayWidth + k
 		}
 		break;
 	}
-	case GridMode::ARRANGER_LOOP: {
-		if (gridArrangerLoopPadExists(0)) {
-			modeActive = gridArrangerLoopPadLit(0);
-			modeColour = colours::yellow;
-		}
-		break;
-	}
-	case GridMode::ARRANGER_LOOP_FX: {
-		if (gridArrangerLoopPadExists(1)) {
-			modeActive = gridArrangerLoopPadLit(1);
-			modeColour = RGB(128, 0, 255); // Purple
+	case GridMode::ARRANGER_LOOP:
+	case GridMode::ARRANGER_LOOP_FX:
+	case GridMode::ARRANGER_LOOP_FX_2: {
+		int32_t lane = GridMode::ARRANGER_LOOP - y;
+		if (gridArrangerLoopPadExists(lane)) {
+			modeActive = gridArrangerLoopPadLit(lane);
+			modeColour = arrangerView.getLoopLaneColour(lane);
 		}
 		break;
 	}
@@ -3992,16 +3991,14 @@ void SessionView::gridToggleClipPlay(Clip* clip, bool instant) {
 	session.toggleClipStatus(clip, nullptr, instant, kInternalButtonPressLatency);
 }
 
-// The grid's sidebar gets a pad per arranger loop (community features): yellow for the first, purple for the second.
-// Pressing one gets the arrangement playing, looping that loop - see gridArrangerLoopPadAction().
+// The grid's sidebar gets a pad per arranger loop (community features): yellow for the first, purple for the second,
+// orange for the third. Pressing one gets the arrangement playing, looping that loop - see
+// gridArrangerLoopPadAction().
 bool SessionView::gridArrangerLoopPadExists(int32_t lane) {
-	if (!runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop)) {
-		return false;
-	}
-	return !lane || runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop2Fx);
+	return lane < arrangerView.getNumLoopLanes();
 }
 
-// Whether this loop is waiting to take over - either from the session clips, or from the other loop
+// Whether this loop is waiting to take over - either from the session clips, or from another loop
 bool SessionView::gridArrangerLoopPadPending(int32_t lane) {
 	if (!playbackHandler.playbackState) {
 		return false;
@@ -4077,7 +4074,7 @@ void SessionView::gridArrangerLoopPadAction(int32_t lane) {
 			currentSong->setArrangerLoopOn(lane, true);
 			playbackHandler.arrangementPosToStartAtOnSwitch = loopStart;
 
-			// If the other loop was waiting already, we've just changed which one it'll be
+			// If another loop was waiting already, we've just changed which one it'll be
 			if (!alreadyArmed) {
 				session.armForSwitchToArrangement();
 			}
@@ -4091,12 +4088,12 @@ void SessionView::gridArrangerLoopPadAction(int32_t lane) {
 		bool looping =
 		    arrangement.getLoopPoints(&currentLoopStart, &currentLoopEnd) && arrangement.getLivePos() < currentLoopEnd;
 
-		// This loop's the one that's on already - all that's left to do is call off the other one, if it was waiting
+		// This loop's the one that's on already - all that's left to do is call off another one, if it was waiting
 		if (currentSong->isArrangerLoopOn(lane)) {
 			currentSong->arrangerLoopQueuedLane = -1;
 		}
 
-		// The other loop's going round - this one takes over when the play-head gets to the end of it.
+		// Another loop's going round - this one takes over when the play-head gets to the end of it.
 		// Or if this one was waiting already, call that off.
 		else if (looping) {
 			currentSong->arrangerLoopQueuedLane = (currentSong->arrangerLoopQueuedLane == lane) ? -1 : lane;
@@ -4130,8 +4127,8 @@ ActionResult SessionView::gridHandlePads(int32_t x, int32_t y, int32_t on) {
 
 		// With LEARN held, the arranger loops' pads don't do their thing: they set up the loop chain (taps) and the
 		// loops' numbers of passes (hold, and turn SELECT)
-		int32_t loopLane = (y == GridMode::ARRANGER_LOOP) ? 0 : ((y == GridMode::ARRANGER_LOOP_FX) ? 1 : -1);
-		if (loopLane != -1 && gridArrangerLoopPadExists(loopLane)) {
+		int32_t loopLane = GridMode::ARRANGER_LOOP - y;
+		if (loopLane >= 0 && gridArrangerLoopPadExists(loopLane)) {
 			if (!on) {
 				arrangerView.loopPadForSetup(loopLane, false);
 			}
@@ -4169,15 +4166,11 @@ ActionResult SessionView::gridHandlePads(int32_t x, int32_t y, int32_t on) {
 				}
 				break;
 			}
-			case GridMode::ARRANGER_LOOP: {
-				if (gridArrangerLoopPadExists(0)) {
-					gridArrangerLoopPadAction(0);
-				}
-				break;
-			}
-			case GridMode::ARRANGER_LOOP_FX: {
-				if (gridArrangerLoopPadExists(1)) {
-					gridArrangerLoopPadAction(1);
+			case GridMode::ARRANGER_LOOP:
+			case GridMode::ARRANGER_LOOP_FX:
+			case GridMode::ARRANGER_LOOP_FX_2: {
+				if (gridArrangerLoopPadExists(loopLane)) {
+					gridArrangerLoopPadAction(loopLane);
 				}
 				break;
 			}

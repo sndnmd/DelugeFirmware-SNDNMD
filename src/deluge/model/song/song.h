@@ -244,16 +244,29 @@ public:
 
 	bool arrangerAutoScrollModeActive;
 
-	// An arranger loop. The first is community feature "Arranger Loop", the second "Arranger Loop 2+FX".
-	// Saved with the song once changed from these defaults.
+	// The second and third arranger loops each have their own settings for these of the song's FX params
+	static constexpr int32_t kNumArrangerLoopFxParams = 25;
+
+	// An arranger loop. The first is community feature "Arranger Loop", the second "Arranger Loop 2+FX", the third
+	// "Arranger Loop 3+FX". Saved with the song once changed from these defaults.
 	struct ArrangerLoop {
 		int32_t start = 0;     // Point A, in arrangement ticks
 		int32_t end = 0;       // Point B. 0 means "not set yet" - follow the end of the arrangement
 		bool on = false;       // The loop lane's "mute" state. Only one loop can be on at a time
 		bool coupled = true;   // Has the first loop's points rather than its own. Never so for the first loop itself
 		uint8_t numPasses = 0; // Times it goes round before it switches itself off and playback runs on. 0: for ever
+
+		// From here on: only for the loops after the first.
+		// Its own settings for the song's FX params. While those are "engaged", they're swapped into the song's
+		// params, and this array instead holds the song's own values and automation, to be swapped back afterwards.
+		bool fxValid = false; // Whether fx has been given any values yet
+		bool fxLatched = false;
+		// A latched, repeating fade has been set going for this loop in this song. The fade itself is the arranger
+		// view's; this is how the view knows not to carry one over into another song. Not saved.
+		bool fxFadeRepeats = false;
+		AutoParamState fx[kNumArrangerLoopFxParams];
 	};
-	static constexpr int32_t kNumArrangerLoops = 2;
+	static constexpr int32_t kNumArrangerLoops = 3;
 	ArrangerLoop arrangerLoops[kNumArrangerLoops] = {{.on = true, .coupled = false}};
 	uint8_t arrangerLoopPassesDone = 0; // How many passes the loop that's on has done so far
 
@@ -267,27 +280,20 @@ public:
 	uint8_t arrangerLoopChainPos = 255;
 	bool arrangerLoopLanesPinned = false; // Lanes stay on the bottom rows of arranger view, not scrolling along
 
-	// Loop (0 or 1) that's been queued up from the grid's sidebar while the arrangement is looping the other one. It
+	// Loop that's been queued up from the grid's sidebar while the arrangement is looping another one. It
 	// takes over once the play-head gets to the end of the current loop. -1 if none. Not saved.
 	int8_t arrangerLoopQueuedLane = -1;
 
-	// The second loop's own settings for the song's FX params. While "engaged", these are swapped into the song's
-	// params, and this array instead holds the song's own values and automation, to be swapped back afterwards.
-	static constexpr int32_t kNumArrangerLoop2FxParams = 25;
-	AutoParamState arrangerLoop2Fx[kNumArrangerLoop2FxParams];
-	bool arrangerLoop2FxValid = false; // Whether arrangerLoop2Fx has been given any values yet
-	bool arrangerLoop2FxEngaged = false;
-	bool arrangerLoop2FxLatched = false;
-	// A latched, repeating fade has been set going in this song. The fade itself is the arranger view's; this is how
-	// the view knows not to carry one over into another song. Not saved.
-	bool arrangerLoop2FxFadeRepeats = false;
+	// Which loop's own FX settings are engaged - swapped into the song's params - right now. Only one's can be at a
+	// time. 0 if none are: the first loop has none of its own.
+	uint8_t arrangerLoopFxEngagedLane = 0;
 
-	// A fade between the song's own FX settings and the second loop's, while the latter are engaged. During one, the
-	// song's params hold in-between values, so the second loop's actual settings are kept here.
-	bool arrangerLoop2FxFading = false;
-	int32_t arrangerLoop2FxFadeLoop2Values[kNumArrangerLoop2FxParams];
-	int32_t arrangerLoop2FxFadeLastWritten[kNumArrangerLoop2FxParams];
-	uint32_t arrangerLoop2FxFadeParamsGrabbed = 0; // Bit per param whose knob got turned during the fade
+	// A fade between the song's own FX settings and the engaged loop's. During one, the song's params hold in-between
+	// values, so the loop's actual settings are kept here.
+	bool arrangerLoopFxFading = false;
+	int32_t arrangerLoopFxFadeValues[kNumArrangerLoopFxParams];
+	int32_t arrangerLoopFxFadeLastWritten[kNumArrangerLoopFxParams];
+	uint32_t arrangerLoopFxFadeParamsGrabbed = 0; // Bit per param whose knob got turned during the fade
 
 	// Fugue: the track its layers were made from last, and the tracks they were put on. Kept here so that they go when
 	// the song goes. Not saved.
@@ -395,7 +401,7 @@ public:
 	void deletingClipInstanceForClip(Output* output, Clip* clip, Action* action, bool shouldPickNewActiveClip);
 	bool arrangementHasAnyClipInstances();
 	int32_t getArrangementLength();
-	// For these, lane 0 is the first arranger loop and lane 1 the second
+	// For these, lane 0 is the first arranger loop, lane 1 the second and lane 2 the third
 	int32_t getArrangerLoopStart(int32_t lane);
 	int32_t getArrangerLoopEnd(int32_t lane);
 	int32_t getArrangerLoopEndAsSet(int32_t lane);
@@ -405,12 +411,13 @@ public:
 	bool arrangerLoopReachedEnd();
 	int32_t getArrangerLoopAfterNextTurn(int32_t lane);
 	void setArrangerLoopOn(int32_t lane, bool on);
-	void setArrangerLoop2FxEngaged(bool engage, bool forgetUndoSteps = true);
-	void resetArrangerLoop2Fx();
-	int32_t getArrangerLoop2FxIndex(int32_t paramId);
-	void beginArrangerLoop2FxFade();
-	void setArrangerLoop2FxFadeAmount(int32_t amount);
-	void endArrangerLoop2FxFade();
+	void setArrangerLoopFxEngaged(int32_t lane, bool forgetUndoSteps = true);
+	void resetArrangerLoopFx(int32_t lane);
+	int32_t getArrangerLoopLaneFromTagName(char const* tagName);
+	int32_t getArrangerLoopFxIndex(int32_t paramId);
+	void beginArrangerLoopFxFade();
+	void setArrangerLoopFxFadeAmount(int32_t amount);
+	void endArrangerLoopFxFade();
 	// Back to looping the whole arrangement, however long that is
 	void resetArrangerLoop() {
 		for (int32_t lane = 0; lane < kNumArrangerLoops; lane++) {

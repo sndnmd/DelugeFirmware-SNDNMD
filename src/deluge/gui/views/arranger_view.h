@@ -120,8 +120,8 @@ public:
 
 	int32_t xScrollWhenPlaybackStarted{};
 
-	// Arranger loop lanes (community features "Arranger Loop" and "Arranger Loop 2+FX"). Lane 0 is the first loop,
-	// lane 1 the second.
+	// Arranger loop lanes (community features "Arranger Loop", "Arranger Loop 2+FX" and "Arranger Loop 3+FX"). Lane 0
+	// is the first loop, lane 1 the second, lane 2 the third.
 	enum class LoopMarker : uint8_t { NONE, START, END };
 	LoopMarker loopMarkerSelected{LoopMarker::NONE}; // The marker that's blinking, waiting to be placed
 	int8_t loopMarkerSelectedLane{0};                // And which lane it's on
@@ -131,7 +131,7 @@ public:
 	int8_t loopLaneHeldLane{0};
 	bool loopLaneShiftTap{};        // Held pad was pressed with SHIFT down
 	bool loopLaneHoldUsed{};        // Held pad got used for PLAY or <>
-	bool loopLaneRecouplePending{}; // <> pressed while holding the second loop
+	bool loopLaneRecouplePending{}; // <> pressed while holding a loop after the first
 	bool loopRepeatPreview{};       // SELECT pressed once: what it'll repeat pulses
 	bool loopRepeatPreviewBlinkOn{};
 	bool loopRepeatFlash{}; // Just repeated: what's new is lit up
@@ -140,7 +140,7 @@ public:
 	int32_t loopRepeatFlashEnd{};
 	uint32_t loopRepeatDoneTime{};
 	LoopMarker loopLanePressedMarker{LoopMarker::NONE}; // Marker on the held pad, if any
-	static constexpr int32_t kNumLoopLanes = 2;
+	static constexpr int32_t kNumLoopLanes = 3;
 	int8_t loopLaneAuditionHeld{-1}; // Lane whose audition pad is being held down. -1 if none
 	void changeLoopLanePasses(int32_t lane, int32_t offset);
 
@@ -152,25 +152,29 @@ public:
 	void loopPadForSetup(int32_t lane, bool on);
 	void loopChainLearnButton(bool on);
 	RGB getLoopLaneColour(int32_t lane);
-	int32_t getNumLoopLanes();
-	// These two are asked from all over the view - one copy of each keeps that small
+	// These four are asked from all over the view - one copy of each keeps that small
+	[[gnu::noinline]] int32_t getNumLoopLanes();
 	[[gnu::noinline]] int32_t getNumPinnedLoopLaneRows();
 	[[gnu::noinline]] int32_t getLoopLaneYDisplay(int32_t lane = 0);
+	[[gnu::noinline]] int32_t getLoopLaneFromYDisplay(int32_t yDisplay);
 	void loopLanesPinnedChanged();
-	int32_t getLoopLaneFromYDisplay(int32_t yDisplay);
 	bool isHoldingLoopLane();
-	void updateLoop2Fx();
+	void updateLoopFx();
 
-	// Fading the second loop's FX settings in or out
-	enum class Loop2Fade : uint8_t { NONE, IN, OUT };
-	Loop2Fade loop2Fade{Loop2Fade::NONE};
-	bool loop2FadeRepeat{};   // Latched fade which starts over each time the loop comes round
-	bool loop2FadeFromHold{}; // The pad which the fade was started from is still being held
-	bool loop2FadeWaiting{};  // A latched, repeating fade is waiting for the loop to be switched back on
-	uint32_t loop2FadeStartSample{};
-	uint32_t loop2FadeLengthSamples{};
-	int32_t loop2FadeLastLivePos{};
-	void displayLoopLaneName(int32_t lane);
+	// Fading a loop's own FX settings in or out. Each loop after the first can have one of its own, which (latched
+	// and repeating) is kept while the loop is off. Only the fade of the loop that's on ever runs.
+	enum class LoopFxFade : uint8_t { NONE, IN, OUT };
+	struct LoopFxFadeState {
+		LoopFxFade type{LoopFxFade::NONE};
+		bool repeat{};  // Latched fade which starts over each time the loop comes round
+		bool waiting{}; // A latched, repeating fade is waiting for the loop to be switched back on
+		uint32_t lengthSamples{};
+	};
+	LoopFxFadeState loopFxFades[kNumLoopLanes]; // By lane. The first loop's is never used
+	bool loopFxFadeFromHold{};                  // The pad which the fade was started from is still being held
+	uint32_t loopFxFadeStartSample{};
+	int32_t loopFxFadeLastLivePos{};
+	[[gnu::noinline]] void displayLoopLaneName(int32_t lane);
 
 	// ui
 	UIType getUIType() override { return UIType::ARRANGER; }
@@ -234,8 +238,10 @@ private:
 	void loopLaneStatusPadAction(int32_t lane, int32_t y, UI* ui);
 	bool isLoopLanePadDown();
 	bool isAnyPadDownOnLoopLane(int32_t lane);
-	void toggleLoop2FxLatch();
-	void startLoop2Fade(bool fadeOut, int32_t numBars, int32_t lengthTicks, bool latchAndRepeat);
+	void toggleLoopFxLatch(int32_t lane);
+	void startLoopFxFade(int32_t lane, bool fadeOut, int32_t numBars, int32_t lengthTicks, bool latchAndRepeat);
+	[[gnu::noinline]] void displayLoopLanePopup(int32_t lane, char const* oledText, char const* sevenSegmentText);
+	[[gnu::noinline]] void redrawLoopLanes();
 	void loopPointsChanged();
 };
 

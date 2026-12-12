@@ -124,9 +124,9 @@ bool Arrangement::getLoopPoints(int32_t* loopStart, int32_t* loopEnd) {
 		return false;
 	}
 
-	// Whichever of the loops is switched on. Only one can be.
+	// Whichever of the loops is switched on. Only one can be. And its own community feature has to be on too
 	int32_t lane = currentSong->getArrangerLoopThatsOn();
-	if (lane == -1 || (lane && !runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop2Fx))) {
+	if (lane == -1 || lane >= arrangerView.getNumLoopLanes()) {
 		return false;
 	}
 

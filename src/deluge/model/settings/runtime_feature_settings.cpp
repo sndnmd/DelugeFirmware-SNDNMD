@@ -231,6 +231,11 @@ void RuntimeFeatureSettings::init() {
 	                  STRING_FOR_COMMUNITY_FEATURE_ARRANGER_LOOP_2_FX, "arrangerLoop2Fx",
 	                  RuntimeFeatureStateToggle::Off);
 
+	// Arranger Loop 3 + FX (third, orange loop lane, the same as the second). Needs Arranger Loop 2 + FX to be on
+	SetupOnOffSetting(settings[RuntimeFeatureSettingType::ArrangerLoop3Fx],
+	                  STRING_FOR_COMMUNITY_FEATURE_ARRANGER_LOOP_3_FX, "arrangerLoop3Fx",
+	                  RuntimeFeatureStateToggle::Off);
+
 	// Pattern Roll (kit clip view: hold LOAD + turn <> to swap a row's notes for a random pattern file from the row's
 	// pool folder in PATTERNS/RHYTHMIC/DRUM, hold LOAD + turn the vertical encoder to choose that folder)
 	SetupOnOffSetting(settings[RuntimeFeatureSettingType::PatternRoll], STRING_FOR_COMMUNITY_FEATURE_PATTERN_ROLL,

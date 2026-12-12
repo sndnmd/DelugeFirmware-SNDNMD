@@ -18,8 +18,8 @@
 // What lies between a loop's points A and B is put into the arrangement once more, directly after B, and the rest of
 // the song moves later to make room. The copy holds what the loop plays when it goes round: a clip that runs past B
 // is cut there, and a clip that comes in from before A is in the copy from A on, in phase. The song's own automation
-// between A and B comes along. And if it's the second loop that's repeated while its own FX settings are latched, the
-// copy gets those written into it as well - it sounds the way the loop sounds as it goes round.
+// between A and B comes along. And if it's the second or third loop that's repeated while its own FX settings are
+// latched, the copy gets those written into it as well - it sounds the way the loop sounds as it goes round.
 //
 // It also works while the arrangement plays, as long as the play-head hasn't got to B yet: everything that changes
 // then lies ahead of it.
@@ -179,17 +179,18 @@ bool repeatClips(Output* output, int32_t start, int32_t end) {
 	return allThere;
 }
 
-/// What of the second loop's own FX settings goes into the copy
-struct Loop2FxForCopy {
+/// What of a loop's own FX settings goes into the copy
+struct LoopFxForCopy {
 	bool write = false;
 	bool fadeOut = false;
-	int32_t fadeLength = 0; // In ticks. 0: no fade, the second loop's settings hold throughout
+	int32_t fadeLength = 0; // In ticks. 0: no fade, the loop's settings hold throughout
 };
 
-/// Whether a copy of this loop gets the second loop's FX settings written into it: only that loop's own copy, and only
-/// while they're latched - holding a pad down engages them just for now, and it's also how a copy gets asked for.
-bool takesLoop2Fx(int32_t lane) {
-	return lane && currentSong->arrangerLoop2FxLatched && currentSong->arrangerLoop2FxEngaged;
+/// Whether a copy of this loop gets the loop's own FX settings written into it: only if it's got any (the second and
+/// third loops have), and only while they're latched - holding a pad down engages them just for now, and it's also how
+/// a copy gets asked for.
+bool takesLoopFx(int32_t lane) {
+	return lane && currentSong->arrangerLoops[lane].fxLatched && currentSong->arrangerLoopFxEngagedLane == lane;
 }
 
 /// Makes there be a node at pos with this value. Returns false if out of memory.
@@ -241,13 +242,13 @@ bool repeatParamAutomation(AutoParam* param, ModelStackWithAutoParam* modelStack
 	return putNode(param, end, valueAtStart, false);
 }
 
-/// One of the second loop's FX params, in the copy (which begins at pos): the song's automation there makes way for
-/// the second loop's setting - or for the fade to or from it that begins anew each time the loop comes round.
+/// One of the copied loop's FX params, in the copy (which begins at pos): the song's automation there makes way for
+/// the loop's setting - or for the fade to or from it that begins anew each time the loop comes round.
 /// The param holds the song's own state while this is called. Returns false if out of memory.
-bool writeLoop2Fx(AutoParam* param, ModelStackWithAutoParam* modelStack, int32_t pos, int32_t length,
-                  int32_t loop2Value, const Loop2FxForCopy& fx) {
+bool writeLoopFx(AutoParam* param, ModelStackWithAutoParam* modelStack, int32_t pos, int32_t length, int32_t loopValue,
+                 const LoopFxForCopy& fx) {
 	int32_t songValue = param->getCurrentValue(); // Where fades come from and go to, same as when they're played
-	if (!param->isAutomated() && loop2Value == songValue) {
+	if (!param->isAutomated() && loopValue == songValue) {
 		return true; // Same setting in both - nothing to be heard, so the param can stay unautomated
 	}
 
@@ -259,8 +260,8 @@ bool writeLoop2Fx(AutoParam* param, ModelStackWithAutoParam* modelStack, int32_t
 		param->nodes.deleteAtIndex(i, numToDelete);
 	}
 
-	int32_t from = loop2Value;
-	int32_t to = loop2Value;
+	int32_t from = loopValue;
+	int32_t to = loopValue;
 	if (fx.fadeLength) {
 		(fx.fadeOut ? to : from) = songValue;
 	}
@@ -282,7 +283,7 @@ bool writeLoop2Fx(AutoParam* param, ModelStackWithAutoParam* modelStack, int32_t
 }
 
 /// The song's own automation, param by param
-void repeatSongAutomation(int32_t start, int32_t end, const Loop2FxForCopy& fx) {
+void repeatSongAutomation(int32_t start, int32_t end, const LoopFxForCopy& fx) {
 	ParamCollectionSummary* summary = currentSong->paramManager.getUnpatchedParamSetSummary();
 	UnpatchedParamSet* unpatchedParams = (UnpatchedParamSet*)summary->paramCollection;
 
@@ -295,17 +296,20 @@ void repeatSongAutomation(int32_t start, int32_t end, const Loop2FxForCopy& fx) 
 		AutoParam* param = &unpatchedParams->params[p];
 		ModelStackWithAutoParam* modelStackWithParam = modelStack->addAutoParam(p, param);
 
-		// While the second loop's own FX settings are standing in for the song's, the song's automation for those
-		// params is stashed away. Get it out for just as long as it takes - nothing gets to hear the difference.
-		int32_t fxIndex = currentSong->arrangerLoop2FxEngaged ? currentSong->getArrangerLoop2FxIndex(p) : -1;
-		int32_t loop2Value = 0;
+		// While a loop's own FX settings are standing in for the song's, the song's automation for those params is
+		// stashed away with that loop. Get it out for just as long as it takes - nothing gets to hear the difference.
+		int32_t engagedLane = currentSong->arrangerLoopFxEngagedLane;
+		int32_t fxIndex = engagedLane ? currentSong->getArrangerLoopFxIndex(p) : -1;
+		AutoParamState* stashed = nullptr;
+		int32_t loopValue = 0;
 		if (fxIndex != -1) {
-			// The second loop's setting is what the param holds - except part-way through a fade, when it holds
-			// something in between and the setting is kept to one side
+			stashed = &currentSong->arrangerLoops[engagedLane].fx[fxIndex];
+			// The loop's setting is what the param holds - except part-way through a fade, when it holds something in
+			// between and the setting is kept to one side
 			bool inFade =
-			    currentSong->arrangerLoop2FxFading && !(currentSong->arrangerLoop2FxFadeParamsGrabbed & (1 << fxIndex));
-			loop2Value = inFade ? currentSong->arrangerLoop2FxFadeLoop2Values[fxIndex] : param->getCurrentValue();
-			param->swapState(&currentSong->arrangerLoop2Fx[fxIndex], modelStackWithParam);
+			    currentSong->arrangerLoopFxFading && !(currentSong->arrangerLoopFxFadeParamsGrabbed & (1 << fxIndex));
+			loopValue = inFade ? currentSong->arrangerLoopFxFadeValues[fxIndex] : param->getCurrentValue();
+			param->swapState(stashed, modelStackWithParam);
 		}
 
 		if (param->isAutomated()) {
@@ -314,14 +318,14 @@ void repeatSongAutomation(int32_t start, int32_t end, const Loop2FxForCopy& fx) 
 
 		if (fxIndex != -1) {
 			if (fx.write && enoughMemory) {
-				enoughMemory = writeLoop2Fx(param, modelStackWithParam, end, end - start, loop2Value, fx);
+				enoughMemory = writeLoopFx(param, modelStackWithParam, end, end - start, loopValue, fx);
 			}
-			param->swapState(&currentSong->arrangerLoop2Fx[fxIndex], modelStackWithParam);
+			param->swapState(stashed, modelStackWithParam);
 		}
 	}
 }
 
-/// The loops themselves. The one that got repeated stays where it is; the other one moves along with the song.
+/// The loops themselves. The one that got repeated stays where it is; the others move along with the song.
 void adjustLoopPoints(int32_t lane, int32_t end, int32_t length) {
 	// Whose points the repeated loop has: its own or, coupled, the first loop's
 	int32_t repeated = currentSong->arrangerLoops[lane].coupled ? 0 : lane;
@@ -360,7 +364,7 @@ void ArrangerView::showLoopRepeatPreview(bool show) {
 	loopRepeatFlash = false;
 	if (show) {
 		// Stays until it's taken away again. On 7SEG, that kind of popup blinks.
-		display->popupText(deluge::l10n::get(takesLoop2Fx(loopLaneHeldLane)
+		display->popupText(deluge::l10n::get(takesLoopFx(loopLaneHeldLane)
 		                                         ? deluge::l10n::String::STRING_FOR_ARRANGER_LOOP_REPEAT_PREVIEW_FX
 		                                         : deluge::l10n::String::STRING_FOR_ARRANGER_LOOP_REPEAT_PREVIEW));
 	}
@@ -470,13 +474,14 @@ void ArrangerView::repeatLoop(int32_t lane) {
 		return;
 	}
 
-	// The second loop's FX settings, if they're latched - and a latched fade the way it sets off each time round.
+	// The loop's own FX settings, if they're latched - and a latched fade the way it sets off each time round.
 	// (Any other fade is a one-off, and leaves nothing to write down.)
-	Loop2FxForCopy fx;
-	fx.write = takesLoop2Fx(lane);
-	if (fx.write && loop2Fade != Loop2Fade::NONE && loop2FadeRepeat) {
-		fx.fadeOut = (loop2Fade == Loop2Fade::OUT);
-		float fadeTicks = (float)loop2FadeLengthSamples / playbackHandler.getTimePerInternalTickFloat();
+	LoopFxForCopy fx;
+	fx.write = takesLoopFx(lane);
+	const LoopFxFadeState& fade = loopFxFades[lane];
+	if (fx.write && fade.type != LoopFxFade::NONE && fade.repeat) {
+		fx.fadeOut = (fade.type == LoopFxFade::OUT);
+		float fadeTicks = (float)fade.lengthSamples / playbackHandler.getTimePerInternalTickFloat();
 		fx.fadeLength = std::max<int32_t>(1, (int32_t)(fadeTicks + 0.5f));
 	}
 
