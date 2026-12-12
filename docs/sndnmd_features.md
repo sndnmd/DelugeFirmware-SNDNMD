@@ -4,9 +4,9 @@ This fork is the Deluge community firmware, branch `release/1.3`, with six addit
 
 | Feature | What it is for | Switched on by |
 |---|---|---|
-| [Arranger Loop](#arranger-loop) | Loop a passage of the arrangement between two markers | Community feature `Arranger Loop` (`ARLO`) |
-| [Loop 2 with FX](#loop-2-with-fx) | A second loop with its own song FX settings, and fades into and out of them | Community feature `Arranger Loop 2+FX` (`ARFX`) |
-| [Loop 3 with FX](#loop-3-with-fx) | A third loop, the same as the second, with FX settings of its own | Community feature `Arranger Loop 3+FX` (`ARF3`) |
+| [Arranger Loop](#arranger-loop) | Loop a passage of the arrangement between two markers | Community feature `Arranger Loop` (`ARLO`), set to 1, 2 or 3 |
+| [Loop 2 with FX](#loop-2-with-fx) | A second loop with its own song FX settings, and fades into and out of them | The same setting, at 2 or 3 |
+| [Loop 3 with FX](#loop-3-with-fx) | A third loop, the same as the second, with FX settings of its own | The same setting, at 3 |
 | [Fugue](#fugue) | Three layers that vary a pattern, written with one press | Community feature `Fugue` (`FUGU`) |
 | [Chord strum](#chord-strum) | Strummed chords in keyboard view | Choosing the sidebar column `Strum` or `Strum sync` |
 | [Pattern roll](#pattern-roll) | Swap a kit row's pattern for a random one from a folder, while playing | Community feature `Pattern Roll` (`PROL`) |
@@ -17,15 +17,13 @@ Names in `CAPS` after a text are what the 7-segment display shows.
 
 ## Switching the features on
 
-`SHIFT` + press `SELECT` opens Settings. In **Community Features**, set to **On**:
+`SHIFT` + press `SELECT` opens Settings. In **Community Features**, switch on:
 
 - **Fugue** (`FUGU`)
-- **Arranger Loop** (`ARLO`)
-- **Arranger Loop 2+FX** (`ARFX`): needs Arranger Loop on as well
-- **Arranger Loop 3+FX** (`ARF3`): needs Arranger Loop 2+FX on as well
+- **Arranger Loop** (`ARLO`): press `SELECT` and choose how many loops there are: Off, 1, 2 or 3. The first loop is the plain one; the second and third have their own FX.
 - **Pattern Roll** (`PROL`)
 
-All five are off by default. The last four are at the end of the list. Chord strum has no switch.
+All three are off by default. The last two are at the end of the list. Chord strum has no switch.
 
 ## Arranger Loop
 
@@ -50,7 +48,7 @@ Tap the blinking marker again to cancel. If A would land on or after B (or B on 
 | Hold a pad inside the loop + press `PLAY` | Starts playback at A |
 | Hold a pad inside the loop + turn ◄► | Moves the whole loop, one square per click |
 | Hold a pad inside the loop + tap a lane pad left of A or right of B | The loop jumps by its own length in that direction |
-| Press a pad inside the loop, or the lane's audition pad | Shows the loop's name: "Loop" (`LOOP`) |
+| Press a pad inside the loop, or the lane's audition pad | Shows the loop's name: "Loop 1" (`ARL1`) |
 
 The view does not scroll along when the loop moves off the screen.
 
@@ -89,7 +87,18 @@ Loops can follow one another by themselves, in an order you tap in.
 - A loop you switch on by hand, or queue from the grid pads, takes up the chain at its first step.
 - To leave a chain, switch the playing loop off: playback runs on.
 - The chain is saved with the song.
+- A step of a loop that is not there (the setting is at fewer loops than the chain uses) is passed over.
 - `LEARN` with a track's audition pad is MIDI learn, as always.
+
+### The count-in before the loops change
+
+Over the last bar before another loop takes over, or before a loop with a number of passes switches itself off, there is a count-in like the one before clips launch:
+
+- The display counts the beats: "Beats Remaining: 4" (`4`), 3, 2, 1.
+- In arranger view, on each beat the lane of the loop that comes next flashes white, and so does the audition pad of the loop that is going round.
+- In song view's grid, the white launch playhead runs along the top row (if `Launch Event Playhead` is on in Community Features), and the next loop's pad flashes on the beat.
+- It comes before a chain step to another loop, before a loop queued from the grid pads takes over, and before a loop ends after its last pass. A loop that simply goes round again gets none.
+- A loop shorter than a bar counts what there is.
 
 ### Copying the loop into the arrangement
 
@@ -131,13 +140,13 @@ The lanes sit below the bottom track and scroll with the tracks. In a song with 
 
 ## Loop 2 with FX
 
-With `Arranger Loop 2+FX` on, a second lane appears below the first. Its loop is **purple**, with a green A and a red B like the first.
+With `Arranger Loop` set to 2 or 3, a second lane appears below the first. Its loop is **purple**, with a green A and a red B like the first.
 
 - Only one of the loops can be on. Switching one on switches the others off; all can be off. At first the yellow one is on.
 - When the purple loop is on, playback loops its region.
 - At first the purple loop is **coupled**: it has the yellow loop's A and B and follows it. Setting a marker of its own, moving it or making it jump uncouples it.
 - To couple it again: hold a purple pad, press ◄►, let go of the pad. The display shows "Loop 2 coupled" (`COUP`).
-- Its name on the display is "Loop FX" (`LPFX`).
+- Its name on the display is "Loop 2 FX" (`ARL2`).
 
 ### The purple loop's own FX
 
@@ -154,7 +163,7 @@ The purple loop keeps its own values for 25 of the song's parameters:
 
 Not included: tempo, stutter, and the settings that are not knob parameters (reverb room size, damping, width and pan; delay ping-pong, analog and sync; mod FX type; filter modes; compressor attack, release and ratio).
 
-Purple's FX need Arranger Loop and Arranger Loop 2+FX on, and `AFFECT ENTIRE` on. Holding a purple pad brings them in whether the purple loop is switched on or not. Latching and fades need the purple loop switched on.
+Purple's FX need `AFFECT ENTIRE` on. Holding a purple pad brings them in whether the purple loop is switched on or not. Latching and fades need the purple loop switched on.
 
 | Do this | It does |
 |---|---|
@@ -168,6 +177,7 @@ Purple's FX need Arranger Loop and Arranger Loop 2+FX on, and `AFFECT ENTIRE` on
 - The green and red pads do not switch the FX on by themselves; they are the handles for fades.
 - If latching is not possible the display says why: "Loop 2 is muted" (`MUTE`) or "Needs affect-entire" (`AFEN`).
 - The latch belongs to the loop. Switching the purple loop off takes its FX out of force; switching it on again, from its lane or from its grid pad, brings them back as they were latched. `SHIFT` + tap unlatches, also while the loop is off. The latch is saved with the song.
+- **Seeing what is latched:** hold `SHIFT` in arranger view. A latched loop's body lights in full, also while the loop is switched off. A latched, repeating fade shows as a running light instead: from A towards B for a fade in, from B towards A for a fade out, over as many pads as the fade is long at this zoom (at least one pad, at most the loop). With a bar per pad it ends on the pad the fade was set with.
 - While purple's FX are heard, the song's automation of those 25 parameters is set aside, so it cannot fight them. It comes back, at the right place, when you let go. Tempo automation keeps running.
 - While you hold a purple pad, `BACK` only resets the FX. It does not clear the arrangement.
 
@@ -209,7 +219,7 @@ Switching purple's FX on or off forgets the undo steps of those 25 parameters, s
 
 ### Loop pads in song view (grid layout)
 
-In the grid layout's right sidebar there is a yellow pad, third from the bottom, with Loop 2+FX on a purple pad below it, and with Loop 3+FX on an orange pad below that.
+In the grid layout's right sidebar there is a yellow pad, third from the bottom, with two loops a purple pad below it, and with three an orange pad below that.
 
 | When | Pressing a loop pad |
 |---|---|
@@ -219,7 +229,7 @@ In the grid layout's right sidebar there is a yellow pad, third from the bottom,
 | Stopped | Selects that loop |
 
 - The pad is fully lit while the arrangement is playing that loop.
-- With no arrangement, or no loop region, the `SONG` button flashes four times and nothing else happens.
+- With no arrangement, or no loop region, the `SONG` button flashes four times and the display says "No arrangement" or "No loop region" (`NONE`). Nothing else happens.
 - Not available while recording: "Not while recording" (`CANT`).
 - To go back to the clips, launch a clip as usual.
 - With `LEARN` held the loop pads set things up and start nothing: tapping them in order sets the loop chain, and holding one while turning `SELECT` sets that loop's number of passes, both as in arranger view.
@@ -227,10 +237,10 @@ In the grid layout's right sidebar there is a yellow pad, third from the bottom,
 
 ## Loop 3 with FX
 
-With `Arranger Loop 3+FX` on as well, a third lane appears below the purple one. Its loop is **orange**, with a green A and a red B. It is the purple loop once more, with settings of its own:
+With `Arranger Loop` set to 3, a third lane appears below the purple one. Its loop is **orange**, with a green A and a red B. It is the purple loop once more, with settings of its own:
 
 - Everything in [Loop 2 with FX](#loop-2-with-fx) holds for it in the same way: coupled to the yellow loop at first, its own values for the same 25 parameters, hold to hear them, `SHIFT` + tap to latch, fades from its green and red pads, `BACK` to reset, a number of passes, the loop copy with its FX, a pad in the grid.
-- Its name on the display is "Loop 3 FX" (`LPF3`). The messages say "Loop 3" where purple's say "Loop 2", for example "Loop 3 FX latched". On the 7-segment display they are the same for both.
+- Its name on the display is "Loop 3 FX" (`ARL3`). The messages say "Loop 3" where purple's say "Loop 2", for example "Loop 3 FX latched". On the 7-segment display they are the same for both.
 - Each of the two loops has its own latch and its own remembered fade.
 - In the grid layout its pad is the bottom one of the sidebar, below the purple pad.
 

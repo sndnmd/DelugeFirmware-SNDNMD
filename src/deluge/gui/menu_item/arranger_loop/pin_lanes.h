@@ -34,7 +34,7 @@ public:
 	}
 
 	bool isRelevant(ModControllableAudio* modControllable, int32_t whichThing) const override {
-		return runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop);
+		return arrangerView.getNumLoopLanes() != 0;
 	}
 };
 

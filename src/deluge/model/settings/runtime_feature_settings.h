@@ -72,9 +72,7 @@ enum RuntimeFeatureSettingType : uint32_t {
 	ShowBatteryLevel,
 	RoundedCorners,
 	ShortcutOverlay,
-	ArrangerLoop,
-	ArrangerLoop2Fx,
-	ArrangerLoop3Fx,
+	ArrangerLoop, // How many arranger loops there are: 0 (off) to 3
 	PatternRoll,
 	MaxElement // Keep as boundary
 };

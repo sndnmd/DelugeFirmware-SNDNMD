@@ -114,17 +114,14 @@ bool Arrangement::endPlayback() {
 
 // Arranger loop (community feature). Returns whether the arrangement should loop right now, and between which points.
 bool Arrangement::getLoopPoints(int32_t* loopStart, int32_t* loopEnd) {
-	if (!runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::ArrangerLoop)) {
-		return false;
-	}
-
 	// Never loop while recording, resampling or exporting - those need the arrangement to run through and end
 	if (playbackHandler.recording != RecordingMode::OFF || audioRecorder.isCurrentlyResampling()
 	    || stemExport.processStarted) {
 		return false;
 	}
 
-	// Whichever of the loops is switched on. Only one can be. And its own community feature has to be on too
+	// Whichever of the loops is switched on. Only one can be. And the community feature has to be on, and set to
+	// that many loops
 	int32_t lane = currentSong->getArrangerLoopThatsOn();
 	if (lane == -1 || lane >= arrangerView.getNumLoopLanes()) {
 		return false;
@@ -185,7 +182,8 @@ void Arrangement::doTickForward(int32_t posIncrement) {
 		// the chain - or where a loop that's done its number of passes switches itself off, and playback runs on.
 		int32_t laneBefore = currentSong->getArrangerLoopThatsOn();
 		int32_t chainPosBefore = currentSong->arrangerLoopChainPos;
-		looping = currentSong->arrangerLoopReachedEnd() && getLoopPoints(&loopStart, &loopEnd);
+		looping =
+		    currentSong->arrangerLoopReachedEnd(arrangerView.getNumLoopLanes()) && getLoopPoints(&loopStart, &loopEnd);
 		if (currentSong->getArrangerLoopThatsOn() != laneBefore
 		    || currentSong->arrangerLoopChainPos != chainPosBefore) {
 			uiNeedsRendering(&arrangerView, 0xFFFFFFFF, 0xFFFFFFFF);

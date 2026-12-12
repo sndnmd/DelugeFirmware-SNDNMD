@@ -225,6 +225,8 @@ void UITimerManager::routine() {
 					break;
 
 				case TimerName::GRAPHICS_ROUTINE:
+					// The arranger loops' count-in, which the views' graphics routines go by
+					arrangerView.updateLoopCountIn();
 					if (uartGetTxBufferSpace(UART_ITEM_PIC_PADS) > kNumBytesInColUpdateMessage) {
 						getCurrentUI()->graphicsRoutine();
 					}

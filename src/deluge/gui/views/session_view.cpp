@@ -2259,6 +2259,12 @@ void SessionView::graphicsRoutine() {
 	// in grid view, the only playhead we potentially render a playhead that displays
 	// when the next clip launch event is expected occur (e.g. when clips will start or end)
 	if (currentSong->sessionLayout == SessionLayoutType::SessionLayoutTypeGrid) {
+		// The arranger loops' count-in runs on the same playhead: the last bar before the loops change
+		if (arrangerView.loopCountInSixteenths && currentUIMode != UI_MODE_EXPLODE_ANIMATION
+		    && currentUIMode != UI_MODE_IMPLODE_ANIMATION) {
+			reallyNoTickSquare = false;
+			sixteenthNotesRemaining = arrangerView.loopCountInSixteenths;
+		}
 		potentiallyRenderClipLaunchPlayhead(reallyNoTickSquare, sixteenthNotesRemaining);
 
 		// Arranger loop pads in the sidebar - redraw them whenever they should look different, which includes
@@ -4011,10 +4017,13 @@ bool SessionView::gridArrangerLoopPadPending(int32_t lane) {
 }
 
 // Pad is lit fully while the arrangement is playing and looping this loop, blinks while the loop's waiting to take
-// over, and is dim otherwise
+// over, flashes on the beat during the count-in before it does, and is dim otherwise
 bool SessionView::gridArrangerLoopPadLit(int32_t lane) {
 	if (!gridArrangerLoopPadExists(lane)) {
 		return false;
+	}
+	if (arrangerView.loopCountInSixteenths && lane == arrangerView.loopCountInNextLane) {
+		return arrangerView.isLoopCountInFlashOn();
 	}
 	if (gridArrangerLoopPadPending(lane)) {
 		return !((AudioEngine::audioSampleTimer >> 13) & 1); // Flips about every 190ms
@@ -4032,9 +4041,7 @@ void SessionView::gridArrangerLoopPadAction(int32_t lane) {
 	bool noArrangement = !currentSong->arrangementHasAnyClipInstances();
 	if (noArrangement || loopEnd <= loopStart) {
 		indicator_leds::blinkLed(IndicatorLED::SESSION_VIEW, 4, 1);
-		if (display->haveOLED()) {
-			display->displayPopup(noArrangement ? "No arrangement" : "No loop region");
-		}
+		display->displayPopup(display->haveOLED() ? (noArrangement ? "No arrangement" : "No loop region") : "NONE");
 		return;
 	}
 

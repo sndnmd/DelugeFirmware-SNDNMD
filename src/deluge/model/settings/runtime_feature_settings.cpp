@@ -222,19 +222,18 @@ void RuntimeFeatureSettings::init() {
 	     static_cast<uint32_t>(RuntimeFeatureStateShortcutOverlay::MenuAndClip)},
 	};
 
-	// Arranger Loop (loop lane with A / B points in arranger view)
-	SetupOnOffSetting(settings[RuntimeFeatureSettingType::ArrangerLoop], STRING_FOR_COMMUNITY_FEATURE_ARRANGER_LOOP,
-	                  "arrangerLoop", RuntimeFeatureStateToggle::Off);
-
-	// Arranger Loop 2 + FX (second, purple loop lane with its own song FX settings). Needs Arranger Loop to be on
-	SetupOnOffSetting(settings[RuntimeFeatureSettingType::ArrangerLoop2Fx],
-	                  STRING_FOR_COMMUNITY_FEATURE_ARRANGER_LOOP_2_FX, "arrangerLoop2Fx",
-	                  RuntimeFeatureStateToggle::Off);
-
-	// Arranger Loop 3 + FX (third, orange loop lane, the same as the second). Needs Arranger Loop 2 + FX to be on
-	SetupOnOffSetting(settings[RuntimeFeatureSettingType::ArrangerLoop3Fx],
-	                  STRING_FOR_COMMUNITY_FEATURE_ARRANGER_LOOP_3_FX, "arrangerLoop3Fx",
-	                  RuntimeFeatureStateToggle::Off);
+	// Arranger Loop: loop lanes with A / B points in arranger view. The value is how many of them there are: the
+	// first (yellow) loops, the second (purple) and third (orange) also have their own song FX settings
+	auto& arrangerLoop = settings[RuntimeFeatureSettingType::ArrangerLoop];
+	arrangerLoop.displayName = STRING_FOR_COMMUNITY_FEATURE_ARRANGER_LOOP;
+	arrangerLoop.xmlName = "arrangerLoop";
+	arrangerLoop.value = 0;
+	arrangerLoop.options = {
+	    {l10n::getView(STRING_FOR_OFF), 0},
+	    {display->haveOLED() ? "1 loop" : "1", 1},
+	    {display->haveOLED() ? "2 loops" : "2", 2},
+	    {display->haveOLED() ? "3 loops" : "3", 3},
+	};
 
 	// Pattern Roll (kit clip view: hold LOAD + turn <> to swap a row's notes for a random pattern file from the row's
 	// pool folder in PATTERNS/RHYTHMIC/DRUM, hold LOAD + turn the vertical encoder to choose that folder)

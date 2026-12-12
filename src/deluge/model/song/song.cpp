@@ -5096,75 +5096,103 @@ void Song::setArrangerLoopOn(int32_t lane, bool on) {
 	arrangerLoops[lane].on = on;
 }
 
-// The play-head has reached point B of the loop that's on. Decides what's next, and returns whether there's a jump back
-// to make - to that loop's point A again, or to that of the loop which has just been switched on in its place. If
-// not, playback runs on past B.
-bool Song::arrangerLoopReachedEnd() {
-	int32_t lane = getArrangerLoopThatsOn();
-
-	// If another loop has been queued up (from the grid's sidebar), this is where it takes over
-	int32_t nextLane = arrangerLoopQueuedLane;
-	int32_t nextPos = 255;
-	bool on = true;
-
-	if (nextLane == -1) {
-		// Is this one of the loop's steps in the chain? If the chain wasn't being followed, pick it up at the loop's
-		// first
-		bool inChain =
-		    (arrangerLoopChainPos < arrangerLoopChainLength && arrangerLoopChain[arrangerLoopChainPos] == lane);
-		for (int32_t i = 0; !inChain && i < arrangerLoopChainLength; i++) {
-			if (arrangerLoopChain[i] == lane) {
-				arrangerLoopChainPos = i;
-				inChain = true;
-			}
+// The chain's next step after this one. Steps of loops that aren't there to use (community feature "Arranger Loop" is
+// set to fewer) get passed over.
+int32_t Song::getArrangerLoopChainPosAfter(int32_t pos, int32_t numLanes) {
+	for (int32_t i = 0; i < arrangerLoopChainLength; i++) {
+		pos++;
+		if (pos >= arrangerLoopChainLength) {
+			pos = 0;
 		}
-
-		// How many passes make up its turn. Without a number it goes round for ever - or, in the chain, once per step
-		int32_t numPasses = arrangerLoops[lane].numPasses;
-		if (!numPasses) {
-			if (!inChain) {
-				return true;
-			}
-			numPasses = 1;
-		}
-
-		if (++arrangerLoopPassesDone < numPasses) {
-			return true;
-		}
-
-		// That was the last pass. In the chain, the next step's loop takes over - which may be the same one again
-		if (inChain) {
-			nextPos = arrangerLoopChainPos + 1;
-			if (nextPos >= arrangerLoopChainLength) {
-				nextPos = 0;
-			}
-			nextLane = arrangerLoopChain[nextPos];
-		}
-
-		// Otherwise it switches itself off, and playback runs on
-		else {
-			nextLane = lane;
-			on = false;
+		if (arrangerLoopChain[pos] < numLanes) {
+			break;
 		}
 	}
+	return pos;
+}
 
-	setArrangerLoopOn(nextLane, on);
-	arrangerLoopChainPos = nextPos;
+// Works out what'll happen when the play-head next reaches point B of the loop that's on, without changing anything.
+// Returns the loop that'll be going round from there: the same one if it has passes left or its next step in the
+// chain is itself again, another one if that takes over, or -1 if this one switches itself off and playback runs on.
+// *turnOver gets whether that's the end of the loop's turn, and *chainPos where in the chain we'll be then (255 if
+// not following it).
+int32_t Song::getArrangerLoopAtNextEnd(int32_t numLanes, int32_t* chainPos, bool* turnOver) {
+	int32_t lane = getArrangerLoopThatsOn();
+	*chainPos = 255;
+	*turnOver = true;
+
+	// If another loop has been queued up (from the grid's sidebar), this is where it takes over
+	if (arrangerLoopQueuedLane != -1) {
+		return arrangerLoopQueuedLane;
+	}
+
+	// Is this one of the loop's steps in the chain? If the chain wasn't being followed, pick it up at the loop's
+	// first
+	int32_t pos = arrangerLoopChainPos;
+	if (pos >= arrangerLoopChainLength || arrangerLoopChain[pos] != lane) {
+		pos = 0;
+		while (pos < arrangerLoopChainLength && arrangerLoopChain[pos] != lane) {
+			pos++;
+		}
+	}
+	bool inChain = (pos < arrangerLoopChainLength);
+
+	// How many passes make up its turn. Without a number it goes round for ever - or, in the chain, once per step
+	int32_t numPasses = arrangerLoops[lane].numPasses;
+	if (!numPasses && inChain) {
+		numPasses = 1;
+	}
+
+	// Not its last pass
+	if (!numPasses || arrangerLoopPassesDone + 1 < numPasses) {
+		if (inChain) {
+			*chainPos = pos;
+		}
+		*turnOver = false;
+		return lane;
+	}
+
+	// The last pass. Not in the chain: it switches itself off, and playback runs on
+	if (!inChain) {
+		return -1;
+	}
+
+	// In the chain, the next step's loop takes over - which may be the same one again
+	*chainPos = getArrangerLoopChainPosAfter(pos, numLanes);
+	return arrangerLoopChain[*chainPos];
+}
+
+// The play-head has reached point B of the loop that's on. Does what's next, and returns whether there's a jump back
+// to make - to that loop's point A again, or to that of the loop which has just been switched on in its place. If
+// not, playback runs on past B.
+bool Song::arrangerLoopReachedEnd(int32_t numLanes) {
+	int32_t lane = getArrangerLoopThatsOn();
+	int32_t chainPos;
+	bool turnOver;
+	int32_t nextLane = getArrangerLoopAtNextEnd(numLanes, &chainPos, &turnOver);
+	bool on = (nextLane != -1);
+
+	if (turnOver) {
+		setArrangerLoopOn(on ? nextLane : lane, on);
+	}
+	else if (arrangerLoops[lane].numPasses) {
+		arrangerLoopPassesDone++;
+	}
+	arrangerLoopChainPos = chainPos;
 	return on;
 }
 
 // Which loop comes after this loop's next turn in the chain, or -1 if it's not in the chain
-int32_t Song::getArrangerLoopAfterNextTurn(int32_t lane) {
+int32_t Song::getArrangerLoopAfterNextTurn(int32_t lane, int32_t numLanes) {
 	int32_t pos = (arrangerLoopChainPos < arrangerLoopChainLength) ? arrangerLoopChainPos : 0;
 	for (int32_t i = 0; i < arrangerLoopChainLength; i++) {
-		int32_t next = pos + 1;
-		if (next >= arrangerLoopChainLength) {
-			next = 0;
-		}
 		if (arrangerLoopChain[pos] == lane) {
-			return arrangerLoopChain[next];
+			return arrangerLoopChain[getArrangerLoopChainPosAfter(pos, numLanes)];
 		}
-		pos = next;
+		pos++;
+		if (pos >= arrangerLoopChainLength) {
+			pos = 0;
+		}
 	}
 	return -1;
 }

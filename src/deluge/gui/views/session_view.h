@@ -259,7 +259,7 @@ private:
 	void gridStartSection(uint32_t section, bool instant);
 	void gridToggleClipPlay(Clip* clip, bool instant);
 
-	// Sidebar pads for the arranger loops (community features "Arranger Loop" and "Arranger Loop 2+FX")
+	// Sidebar pads for the arranger loops (community feature "Arranger Loop")
 	bool gridArrangerLoopPadExists(int32_t lane);
 	bool gridArrangerLoopPadPending(int32_t lane);
 	bool gridArrangerLoopPadLit(int32_t lane);

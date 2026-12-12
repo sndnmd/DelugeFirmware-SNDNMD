@@ -75,9 +75,7 @@ SettingToggle menuTrimFromStartOfAudioClip(RuntimeFeatureSettingType::TrimFromSt
 SettingToggle menuShowBatteryLevel(RuntimeFeatureSettingType::ShowBatteryLevel);
 RoundedCornersSettingToggle menuRoundedCorners(RuntimeFeatureSettingType::RoundedCorners);
 Setting menuShortcutOverlay(RuntimeFeatureSettingType::ShortcutOverlay);
-SettingToggle menuArrangerLoop(RuntimeFeatureSettingType::ArrangerLoop);
-SettingToggle menuArrangerLoop2Fx(RuntimeFeatureSettingType::ArrangerLoop2Fx);
-SettingToggle menuArrangerLoop3Fx(RuntimeFeatureSettingType::ArrangerLoop3Fx);
+Setting menuArrangerLoop(RuntimeFeatureSettingType::ArrangerLoop);
 SettingToggle menuPatternRoll(RuntimeFeatureSettingType::PatternRoll);
 
 std::array<MenuItem*, RuntimeFeatureSettingType::MaxElement - kNonTopLevelSettings> subMenuEntries{
@@ -108,8 +106,6 @@ std::array<MenuItem*, RuntimeFeatureSettingType::MaxElement - kNonTopLevelSettin
     &menuShowBatteryLevel,
     &menuShortcutOverlay,
     &menuArrangerLoop,
-    &menuArrangerLoop2Fx,
-    &menuArrangerLoop3Fx,
     &menuPatternRoll};
 
 Settings::Settings(l10n::String name, l10n::String title) : menu_item::Submenu(name, title, subMenuEntries) {

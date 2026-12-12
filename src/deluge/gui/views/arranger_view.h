@@ -120,8 +120,8 @@ public:
 
 	int32_t xScrollWhenPlaybackStarted{};
 
-	// Arranger loop lanes (community features "Arranger Loop", "Arranger Loop 2+FX" and "Arranger Loop 3+FX"). Lane 0
-	// is the first loop, lane 1 the second, lane 2 the third.
+	// Arranger loop lanes (community feature "Arranger Loop", which says how many there are). Lane 0 is the first
+	// loop, lane 1 the second, lane 2 the third.
 	enum class LoopMarker : uint8_t { NONE, START, END };
 	LoopMarker loopMarkerSelected{LoopMarker::NONE}; // The marker that's blinking, waiting to be placed
 	int8_t loopMarkerSelectedLane{0};                // And which lane it's on
@@ -175,6 +175,18 @@ public:
 	uint32_t loopFxFadeStartSample{};
 	int32_t loopFxFadeLastLivePos{};
 	[[gnu::noinline]] void displayLoopLaneName(int32_t lane);
+
+	// While SHIFT is held, the lanes of the loops with FX settings show what's latched. 0 while they don't; otherwise
+	// one more than the step that the running lights are at.
+	uint8_t loopLatchLook{};
+
+	// The count-in before the loops change: the sixteenth notes left in the last bar before another loop takes over,
+	// or the one going round switches itself off. 16 to 1; 0 while there's no count-in.
+	uint8_t loopCountInSixteenths{};
+	int8_t loopCountInNextLane{-1}; // The loop that takes over. -1 if none does
+	void updateLoopCountIn();
+	// The pads that show the count-in flash for the first half of each beat
+	bool isLoopCountInFlashOn() { return loopCountInSixteenths && ((loopCountInSixteenths - 1) & 3) >= 2; }
 
 	// ui
 	UIType getUIType() override { return UIType::ARRANGER; }
@@ -241,7 +253,7 @@ private:
 	void toggleLoopFxLatch(int32_t lane);
 	void startLoopFxFade(int32_t lane, bool fadeOut, int32_t numBars, int32_t lengthTicks, bool latchAndRepeat);
 	[[gnu::noinline]] void displayLoopLanePopup(int32_t lane, char const* oledText, char const* sevenSegmentText);
-	[[gnu::noinline]] void redrawLoopLanes();
+	[[gnu::noinline]] void redrawLoopLanes(bool withAuditionPads = false);
 	void loopPointsChanged();
 };
 

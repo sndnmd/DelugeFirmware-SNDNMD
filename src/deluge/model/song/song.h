@@ -247,8 +247,8 @@ public:
 	// The second and third arranger loops each have their own settings for these of the song's FX params
 	static constexpr int32_t kNumArrangerLoopFxParams = 25;
 
-	// An arranger loop. The first is community feature "Arranger Loop", the second "Arranger Loop 2+FX", the third
-	// "Arranger Loop 3+FX". Saved with the song once changed from these defaults.
+	// An arranger loop. Community feature "Arranger Loop" says how many of them there are to use, up to three.
+	// Saved with the song once changed from these defaults.
 	struct ArrangerLoop {
 		int32_t start = 0;     // Point A, in arrangement ticks
 		int32_t end = 0;       // Point B. 0 means "not set yet" - follow the end of the arrangement
@@ -408,8 +408,11 @@ public:
 	void setArrangerLoopPoints(int32_t lane, int32_t start, int32_t end);
 	bool isArrangerLoopOn(int32_t lane) { return arrangerLoops[lane].on; }
 	int32_t getArrangerLoopThatsOn();
-	bool arrangerLoopReachedEnd();
-	int32_t getArrangerLoopAfterNextTurn(int32_t lane);
+	// For these, numLanes is how many loops there are to use - what community feature "Arranger Loop" is set to
+	bool arrangerLoopReachedEnd(int32_t numLanes);
+	int32_t getArrangerLoopAtNextEnd(int32_t numLanes, int32_t* chainPos, bool* turnOver);
+	int32_t getArrangerLoopAfterNextTurn(int32_t lane, int32_t numLanes);
+	int32_t getArrangerLoopChainPosAfter(int32_t pos, int32_t numLanes);
 	void setArrangerLoopOn(int32_t lane, bool on);
 	void setArrangerLoopFxEngaged(int32_t lane, bool forgetUndoSteps = true);
 	void resetArrangerLoopFx(int32_t lane);
