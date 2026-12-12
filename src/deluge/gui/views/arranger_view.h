@@ -143,6 +143,15 @@ public:
 	static constexpr int32_t kNumLoopLanes = 2;
 	int8_t loopLaneAuditionHeld{-1}; // Lane whose audition pad is being held down. -1 if none
 	void changeLoopLanePasses(int32_t lane, int32_t offset);
+
+	// Loop chain being tapped in with LEARN held. It becomes the song's when LEARN is let go
+	static constexpr int32_t kMaxLoopChainLength = 16; // Same as the Song's
+	uint8_t loopChainPending[kMaxLoopChainLength];
+	uint8_t loopChainPendingLength{};
+	bool loopChainTapHeld{}; // The pad of the last tap is still down - turning SELECT now makes it no tap after all
+	void loopPadForSetup(int32_t lane, bool on);
+	void loopChainLearnButton(bool on);
+	RGB getLoopLaneColour(int32_t lane);
 	int32_t getNumLoopLanes();
 	// These two are asked from all over the view - one copy of each keeps that small
 	[[gnu::noinline]] int32_t getNumPinnedLoopLaneRows();

@@ -214,6 +214,12 @@ ActionResult SessionView::buttonAction(deluge::hid::Button b, bool on, bool inCa
 		return ActionResult::DEALT_WITH;
 	}
 
+	// Arranger loop chain - gets tapped in on the grid's loop pads while LEARN is held, same as in arranger view.
+	// LEARN goes on to do all it normally does.
+	if (b == LEARN) {
+		arrangerView.loopChainLearnButton(on);
+	}
+
 	OutputType newOutputType;
 
 	if (currentUIMode == UI_MODE_CREATING_CLIP) {
@@ -1375,6 +1381,12 @@ void SessionView::commandChangeLayout(int8_t offset) {
 }
 
 void SessionView::selectEncoderAction(int8_t offset) {
+	// LEARN and an arranger loop's pad held in the grid's sidebar - the loop's number of passes
+	if (arrangerView.loopLaneAuditionHeld != -1 && Buttons::isButtonPressed(deluge::hid::button::LEARN)) {
+		arrangerView.changeLoopLanePasses(arrangerView.loopLaneAuditionHeld, offset);
+		return;
+	}
+
 	switch (currentUIMode) {
 	case UI_MODE_HOLDING_SECTION_PAD:
 		return commandChangeSectionRepeats(offset);
@@ -4115,6 +4127,19 @@ ActionResult SessionView::gridHandlePads(int32_t x, int32_t y, int32_t on) {
 
 	// Right sidebar column - action modes
 	if (x > kDisplayWidth) {
+
+		// With LEARN held, the arranger loops' pads don't do their thing: they set up the loop chain (taps) and the
+		// loops' numbers of passes (hold, and turn SELECT)
+		int32_t loopLane = (y == GridMode::ARRANGER_LOOP) ? 0 : ((y == GridMode::ARRANGER_LOOP_FX) ? 1 : -1);
+		if (loopLane != -1 && gridArrangerLoopPadExists(loopLane)) {
+			if (!on) {
+				arrangerView.loopPadForSetup(loopLane, false);
+			}
+			else if (Buttons::isButtonPressed(deluge::hid::button::LEARN)) {
+				arrangerView.loopPadForSetup(loopLane, true);
+				return ActionResult::DEALT_WITH;
+			}
+		}
 
 		if (on) {
 			if (getCurrentUI() != &deluge::gui::context_menu::midiLearnMode) {

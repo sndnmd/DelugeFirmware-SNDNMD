@@ -68,6 +68,27 @@ A loop goes round until you switch it off. It can be given a number of passes in
 - When the purple loop switches itself off, its latched FX end with it. The latch is remembered: they are back when the loop is switched on again.
 - A loop queued from the grid pads still takes over at B, and then plays its own number of passes.
 
+### The loop chain
+
+Loops can follow one another by themselves, in an order you tap in.
+
+| Do this | It does |
+|---|---|
+| Hold `LEARN`, tap the lanes' audition pads one after the other, let go of `LEARN` | Those taps, in that order, are the chain: "Loop chain steps: 7" (`7`) |
+| Hold `LEARN`, tap just one lane's audition pad, let go | Clears the chain: "Loop chain cleared" (`CLR`) |
+| Hold `LEARN`, hold a lane's audition pad + turn `SELECT` | That loop's number of passes, as without `LEARN`. Such a press is not a tap |
+
+- Each tap is one turn of that loop. A turn is the loop's number of passes, or once through if it has no number.
+- A loop can be tapped several times, also twice in a row. Up to 16 taps.
+- When a turn is over, the next loop in the chain is switched on and playback jumps to its A. After the last step comes the first again.
+- Example: yellow, yellow, purple, yellow plays yellow twice, purple once, yellow once, and starts over. With yellow set to 2 passes each yellow step is two passes.
+- A loop that is not in the chain behaves as before: for ever, or its number of passes and then on past B.
+- **The lane's audition pad shows what comes after the loop's turn.** Lit in a loop's colour: that loop comes next. Dim white: a number of passes, then playback runs on. Dark: it goes round for ever.
+- A loop you switch on by hand, or queue from the grid pads, takes up the chain at its first step.
+- To leave a chain, switch the playing loop off: playback runs on.
+- The chain is saved with the song.
+- `LEARN` with a track's audition pad is MIDI learn, as always.
+
 ### Copying the loop into the arrangement
 
 A passage you like can be put into the arrangement once more, directly after B. The rest of the song moves later to make room.
@@ -199,6 +220,7 @@ In the grid layout's right sidebar there is a yellow pad, third from the bottom,
 - With no arrangement, or no loop region, the `SONG` button flashes four times and nothing else happens.
 - Not available while recording: "Not while recording" (`CANT`).
 - To go back to the clips, launch a clip as usual.
+- With `LEARN` held the loop pads set things up and start nothing: tapping them in order sets the loop chain, and holding one while turning `SELECT` sets that loop's number of passes, both as in arranger view.
 - Holding, latching and fading purple's FX is done in arranger view only. A latch set there comes back with the loop when its grid pad switches it on.
 
 ## Fugue

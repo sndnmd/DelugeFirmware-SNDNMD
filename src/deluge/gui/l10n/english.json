@@ -570,6 +570,8 @@
     "STRING_FOR_ARRANGER_LOOP_LANES_PINNED_HERE": "Loop lanes are pinned here",
     "STRING_FOR_ARRANGER_LOOP_PASSES": "Loop passes: ",
     "STRING_FOR_ARRANGER_LOOP_PASSES_INFINITE": "infinite",
+    "STRING_FOR_ARRANGER_LOOP_CHAIN_STEPS": "Loop chain steps: ",
+    "STRING_FOR_ARRANGER_LOOP_CHAIN_CLEARED": "Loop chain cleared",
     "STRING_FOR_SHORTCUT_OVERLAY_MENU_ONLY": "On - Menu only",
     "STRING_FOR_SHORTCUT_OVERLAY_MENU_AND_CLIP": "On - Menu + Clip",
     "STRING_FOR_TRACK_STILL_HAS_CLIPS_IN_SESSION": "Track still has clips in session",

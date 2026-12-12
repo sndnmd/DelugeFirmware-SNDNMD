@@ -255,7 +255,16 @@ public:
 	};
 	static constexpr int32_t kNumArrangerLoops = 2;
 	ArrangerLoop arrangerLoops[kNumArrangerLoops] = {{.on = true, .coupled = false}};
-	uint8_t arrangerLoopPassesDone = 0;   // How many passes the loop that's on has done so far
+	uint8_t arrangerLoopPassesDone = 0; // How many passes the loop that's on has done so far
+
+	// The loop chain: which loop follows which, a step at a time, each step being one turn of its loop. After the last
+	// step comes the first again. Fewer than two steps is no chain. Saved with the song.
+	static constexpr int32_t kMaxArrangerLoopChainLength = 16;
+	uint8_t arrangerLoopChain[kMaxArrangerLoopChainLength] = {};
+	uint8_t arrangerLoopChainLength = 0;
+	// The step that's playing. Anything from arrangerLoopChainLength up: the chain isn't being followed right now (the
+	// loop got switched on by hand), and gets picked up at that loop's first step. Not saved.
+	uint8_t arrangerLoopChainPos = 255;
 	bool arrangerLoopLanesPinned = false; // Lanes stay on the bottom rows of arranger view, not scrolling along
 
 	// Loop (0 or 1) that's been queued up from the grid's sidebar while the arrangement is looping the other one. It
@@ -393,6 +402,8 @@ public:
 	void setArrangerLoopPoints(int32_t lane, int32_t start, int32_t end);
 	bool isArrangerLoopOn(int32_t lane) { return arrangerLoops[lane].on; }
 	int32_t getArrangerLoopThatsOn();
+	bool arrangerLoopReachedEnd();
+	int32_t getArrangerLoopAfterNextTurn(int32_t lane);
 	void setArrangerLoopOn(int32_t lane, bool on);
 	void setArrangerLoop2FxEngaged(bool engage, bool forgetUndoSteps = true);
 	void resetArrangerLoop2Fx();

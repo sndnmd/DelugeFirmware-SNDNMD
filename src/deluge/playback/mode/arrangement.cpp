@@ -181,23 +181,14 @@ void Arrangement::doTickForward(int32_t posIncrement) {
 		// so we stay on the beat
 		int32_t overshoot = lastProcessedPos - loopEnd;
 
-		// If the other loop has been queued up (from the grid's sidebar), this is where it takes over
-		if (currentSong->arrangerLoopQueuedLane != -1) {
-			currentSong->setArrangerLoopOn(currentSong->arrangerLoopQueuedLane, true);
-			looping = getLoopPoints(&loopStart, &loopEnd);
+		// The loop has finished a pass. This is where another one takes over, if it's been queued up or comes next in
+		// the chain - or where a loop that's done its number of passes switches itself off, and playback runs on.
+		int32_t laneBefore = currentSong->getArrangerLoopThatsOn();
+		int32_t chainPosBefore = currentSong->arrangerLoopChainPos;
+		looping = currentSong->arrangerLoopReachedEnd() && getLoopPoints(&loopStart, &loopEnd);
+		if (currentSong->getArrangerLoopThatsOn() != laneBefore
+		    || currentSong->arrangerLoopChainPos != chainPosBefore) {
 			uiNeedsRendering(&arrangerView, 0xFFFFFFFF, 0xFFFFFFFF);
-		}
-
-		// Or else the loop has just finished a pass. If it's been given a number of them and that was the last, it
-		// switches itself off, and playback runs on past B.
-		else {
-			int32_t lane = currentSong->getArrangerLoopThatsOn();
-			int32_t numPasses = currentSong->arrangerLoops[lane].numPasses;
-			if (numPasses && ++currentSong->arrangerLoopPassesDone >= numPasses) {
-				currentSong->setArrangerLoopOn(lane, false);
-				uiNeedsRendering(&arrangerView, 0xFFFFFFFF, 0xFFFFFFFF);
-				looping = false;
-			}
 		}
 
 		if (looping) {

@@ -198,6 +198,11 @@ ActionResult ArrangerView::buttonAction(deluge::hid::Button b, bool on, bool inC
 		return ActionResult::DEALT_WITH;
 	}
 
+	// Arranger loop chain - gets tapped in while LEARN is held. LEARN goes on to do all it normally does.
+	if (b == LEARN) {
+		loopChainLearnButton(on);
+	}
+
 	OutputType newOutputType;
 
 	// Holding the second arranger loop and pressing <> couples it to the first loop again - but only once the loop's
@@ -723,6 +728,23 @@ void ArrangerView::drawMuteSquare(int32_t yDisplay, RGB thisImage[]) {
 void ArrangerView::drawAuditionSquare(int32_t yDisplay, RGB thisImage[]) {
 	RGB& thisColour = thisImage[kDisplayWidth + 1];
 
+	// Arranger loop lane - what comes after the loop's turn. In the loop chain: the colour of the loop that follows.
+	// Not in the chain: dim white if it's got a number of passes (playback then runs on), dark if it goes round for
+	// ever.
+	if (int32_t loopLane = getLoopLaneFromYDisplay(yDisplay); loopLane != -1) {
+		int32_t nextLane = currentSong->getArrangerLoopAfterNextTurn(loopLane);
+		if (nextLane != -1) {
+			thisColour = getLoopLaneColour(nextLane);
+		}
+		else if (currentSong->arrangerLoops[loopLane].numPasses) {
+			thisColour = colours::white.dim(3);
+		}
+		else {
+			thisColour = colours::black;
+		}
+		return;
+	}
+
 	if (view.midiLearnFlashOn) {
 		Output* output = outputsOnScreen[yDisplay];
 
@@ -1247,15 +1269,7 @@ ActionResult ArrangerView::handleAuditionPadAction(int32_t y, int32_t velocity, 
 		bool isReleaseOfHeldPad =
 		    (velocity == 0 && currentUIMode == UI_MODE_HOLDING_ARRANGEMENT_ROW_AUDITION && y == yPressedActual);
 		if (!isReleaseOfHeldPad) {
-			// Tracks show their name when you press here, so say what this row is. And while the pad is held,
-			// SELECT sets how many times the loop goes round - see selectEncoderAction().
-			if (velocity != 0) {
-				loopLaneAuditionHeld = loopLane;
-				displayLoopLaneName(loopLane);
-			}
-			else if (loopLaneAuditionHeld == loopLane) {
-				loopLaneAuditionHeld = -1;
-			}
+			loopPadForSetup(loopLane, velocity != 0);
 			return ActionResult::DEALT_WITH;
 		}
 	}
@@ -2489,6 +2503,12 @@ void ArrangerView::displayLoopLaneName(int32_t lane) {
 
 // How many times the loop goes round before it switches itself off and playback runs on past B. 0 is for ever.
 void ArrangerView::changeLoopLanePasses(int32_t lane, int32_t offset) {
+	// Held and turned with LEARN down - then that press was for this, and no tap for the loop chain
+	if (loopChainTapHeld) {
+		loopChainTapHeld = false;
+		loopChainPendingLength--;
+	}
+
 	int32_t numPasses = std::clamp<int32_t>(currentSong->arrangerLoops[lane].numPasses + offset, 0, 99);
 	currentSong->arrangerLoops[lane].numPasses = numPasses;
 
@@ -2505,6 +2525,62 @@ void ArrangerView::changeLoopLanePasses(int32_t lane, int32_t offset) {
 		strcpy(number, deluge::l10n::get(deluge::l10n::String::STRING_FOR_ARRANGER_LOOP_PASSES_INFINITE));
 	}
 	display->displayPopup(buffer);
+	uiNeedsRendering(this, 0, 0xFFFFFFFF); // The lane's audition pad shows whether it's counted
+}
+
+// A loop lane's audition pad - or, from the grid, the loop's sidebar pad with LEARN held. Pressing it shows the loop's
+// name, like a track's audition pad does. While it's held, SELECT sets the loop's number of passes - see
+// selectEncoderAction(). And with LEARN held, each press is a tap for the loop chain.
+void ArrangerView::loopPadForSetup(int32_t lane, bool on) {
+	if (on) {
+		loopLaneAuditionHeld = lane;
+		displayLoopLaneName(lane);
+
+		loopChainTapHeld = false;
+		static_assert(kMaxLoopChainLength == Song::kMaxArrangerLoopChainLength);
+		if (Buttons::isButtonPressed(deluge::hid::button::LEARN) && loopChainPendingLength < kMaxLoopChainLength) {
+			loopChainPending[loopChainPendingLength++] = lane;
+			loopChainTapHeld = true;
+		}
+	}
+	else if (loopLaneAuditionHeld == lane) {
+		loopLaneAuditionHeld = -1;
+	}
+}
+
+// LEARN pressed: a loop chain can be tapped in from here. LEARN let go: what's been tapped becomes the song's chain.
+// One tap alone clears it - a chain needs two steps. None leaves it as it is.
+void ArrangerView::loopChainLearnButton(bool on) {
+	if (!on && loopChainPendingLength) {
+		char buffer[32];
+		if (loopChainPendingLength >= 2) {
+			memcpy(currentSong->arrangerLoopChain, loopChainPending, loopChainPendingLength);
+			currentSong->arrangerLoopChainLength = loopChainPendingLength;
+
+			char* number = buffer;
+			if (display->haveOLED()) {
+				strcpy(buffer, deluge::l10n::get(deluge::l10n::String::STRING_FOR_ARRANGER_LOOP_CHAIN_STEPS));
+				number += strlen(buffer);
+			}
+			intToString(loopChainPendingLength, number);
+			display->displayPopup(buffer);
+		}
+		else {
+			currentSong->arrangerLoopChainLength = 0;
+			display->displayPopup(deluge::l10n::get(deluge::l10n::String::STRING_FOR_ARRANGER_LOOP_CHAIN_CLEARED));
+		}
+		currentSong->arrangerLoopChainPos = 255; // To be picked up at the first step of whichever loop is on
+		uiNeedsRendering(this, 0, 0xFFFFFFFF);
+	}
+
+	loopChainPendingLength = 0;
+	loopChainTapHeld = false;
+	loopLaneAuditionHeld = -1;
+}
+
+// Yellow for the first loop, purple for the second
+RGB ArrangerView::getLoopLaneColour(int32_t lane) {
+	return lane ? RGB(128, 0, 255) : colours::yellow;
 }
 
 // Which loop lane is on this row of the screen, or -1 if none
@@ -2525,7 +2601,7 @@ void ArrangerView::renderLoopLane(int32_t lane, int32_t xScroll, uint32_t xZoom,
 
 	RGB startColour = colours::green;
 	RGB endColour = colours::red;
-	RGB fullBodyColour = lane ? RGB(128, 0, 255) : colours::yellow;
+	RGB fullBodyColour = getLoopLaneColour(lane);
 	RGB bodyColour = fullBodyColour.dim(2);
 
 	// Lane "muted" - not looping

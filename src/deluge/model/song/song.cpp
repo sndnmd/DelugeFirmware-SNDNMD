@@ -1342,6 +1342,14 @@ weAreInArrangementEditorOrInClipInstance:
 	if (arrangerLoopLanesPinned) {
 		writer.writeAttribute("arrangerLoopLanesPinned", arrangerLoopLanesPinned);
 	}
+	if (arrangerLoopChainLength) {
+		char chain[kMaxArrangerLoopChainLength + 1]; // A digit per step: which loop
+		for (int32_t i = 0; i < arrangerLoopChainLength; i++) {
+			chain[i] = '0' + arrangerLoopChain[i];
+		}
+		chain[arrangerLoopChainLength] = 0;
+		writer.writeAttribute("arrangerLoopChain", chain);
+	}
 	if (arrangerLoops[0].numPasses) {
 		writer.writeAttribute("arrangerLoopPasses", arrangerLoops[0].numPasses);
 	}
@@ -1865,6 +1873,16 @@ unknownTag:
 			else if (!strcmp(tagName, "arrangerLoopPasses")) {
 				arrangerLoops[0].numPasses = std::clamp<int32_t>(reader.readTagOrAttributeValueInt(), 0, 99);
 				reader.exitTag("arrangerLoopPasses");
+			}
+
+			else if (!strcmp(tagName, "arrangerLoopChain")) {
+				char const* chain = reader.readTagOrAttributeValue();
+				arrangerLoopChainLength = 0;
+				while (arrangerLoopChainLength < kMaxArrangerLoopChainLength && *chain >= '0'
+				       && *chain < '0' + kNumArrangerLoops) {
+					arrangerLoopChain[arrangerLoopChainLength++] = *chain++ - '0';
+				}
+				reader.exitTag("arrangerLoopChain");
 			}
 
 			else if (!strcmp(tagName, "arrangerLoopLanesPinned")) {
@@ -5068,12 +5086,86 @@ void Song::setArrangerLoopPoints(int32_t lane, int32_t start, int32_t end) {
 void Song::setArrangerLoopOn(int32_t lane, bool on) {
 	arrangerLoopQueuedLane = -1; // Whatever was queued up, this outranks it
 	arrangerLoopPassesDone = 0;  // A loop with a number of passes counts them from when it's switched on
+	arrangerLoopChainPos = 255;  // And if it's in the chain, that gets picked up at its first step
 	if (on) {
 		for (ArrangerLoop& loop : arrangerLoops) {
 			loop.on = false;
 		}
 	}
 	arrangerLoops[lane].on = on;
+}
+
+// The play-head has reached point B of the loop that's on. Decides what's next, and returns whether there's a jump back
+// to make - to that loop's point A again, or to that of the loop which has just been switched on in its place. If
+// not, playback runs on past B.
+bool Song::arrangerLoopReachedEnd() {
+	int32_t lane = getArrangerLoopThatsOn();
+
+	// If another loop has been queued up (from the grid's sidebar), this is where it takes over
+	int32_t nextLane = arrangerLoopQueuedLane;
+	int32_t nextPos = 255;
+	bool on = true;
+
+	if (nextLane == -1) {
+		// Is this one of the loop's steps in the chain? If the chain wasn't being followed, pick it up at the loop's
+		// first
+		bool inChain =
+		    (arrangerLoopChainPos < arrangerLoopChainLength && arrangerLoopChain[arrangerLoopChainPos] == lane);
+		for (int32_t i = 0; !inChain && i < arrangerLoopChainLength; i++) {
+			if (arrangerLoopChain[i] == lane) {
+				arrangerLoopChainPos = i;
+				inChain = true;
+			}
+		}
+
+		// How many passes make up its turn. Without a number it goes round for ever - or, in the chain, once per step
+		int32_t numPasses = arrangerLoops[lane].numPasses;
+		if (!numPasses) {
+			if (!inChain) {
+				return true;
+			}
+			numPasses = 1;
+		}
+
+		if (++arrangerLoopPassesDone < numPasses) {
+			return true;
+		}
+
+		// That was the last pass. In the chain, the next step's loop takes over - which may be the same one again
+		if (inChain) {
+			nextPos = arrangerLoopChainPos + 1;
+			if (nextPos >= arrangerLoopChainLength) {
+				nextPos = 0;
+			}
+			nextLane = arrangerLoopChain[nextPos];
+		}
+
+		// Otherwise it switches itself off, and playback runs on
+		else {
+			nextLane = lane;
+			on = false;
+		}
+	}
+
+	setArrangerLoopOn(nextLane, on);
+	arrangerLoopChainPos = nextPos;
+	return on;
+}
+
+// Which loop comes after this loop's next turn in the chain, or -1 if it's not in the chain
+int32_t Song::getArrangerLoopAfterNextTurn(int32_t lane) {
+	int32_t pos = (arrangerLoopChainPos < arrangerLoopChainLength) ? arrangerLoopChainPos : 0;
+	for (int32_t i = 0; i < arrangerLoopChainLength; i++) {
+		int32_t next = pos + 1;
+		if (next >= arrangerLoopChainLength) {
+			next = 0;
+		}
+		if (arrangerLoopChain[pos] == lane) {
+			return arrangerLoopChain[next];
+		}
+		pos = next;
+	}
+	return -1;
 }
 
 // Which loop is switched on, or -1 if none is. (Whether its community feature is enabled is for the caller.)
