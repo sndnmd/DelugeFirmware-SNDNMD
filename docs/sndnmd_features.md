@@ -41,6 +41,18 @@ With the feature on, arranger view has one more row directly below the lowest tr
 
 Tap the blinking marker again to cancel. If A would land on or after B (or B on or before A), the other marker moves along and the loop keeps its length.
 
+### Setting a loop in one go
+
+1. Hold `LEARN`.
+2. Tap a pad in the lane. It lights white.
+3. Tap a second pad in the same lane. The loop now runs from the one pad to the end of the other, both included.
+
+- It does not matter which of the two is tapped first. The same pad twice gives a loop of one pad.
+- It takes effect at the second tap, also while the loop is playing. Further pairs of taps can follow while `LEARN` stays down.
+- A tap in another lane starts over there. Letting go of `LEARN` after one tap changes nothing.
+- Like the markers, this only sets A and B. It does not switch a loop on or off.
+- The display shows the loop's name at each tap.
+
 ### Moving the loop and playing it
 
 | Do this | It does |
@@ -48,9 +60,28 @@ Tap the blinking marker again to cancel. If A would land on or after B (or B on 
 | Hold a pad inside the loop + press `PLAY` | Starts playback at A |
 | Hold a pad inside the loop + turn ◄► | Moves the whole loop, one square per click |
 | Hold a pad inside the loop + tap a lane pad left of A or right of B | The loop jumps by its own length in that direction |
-| Press a pad inside the loop, or the lane's audition pad | Shows the loop's name: "Loop 1" (`ARL1`) |
+| Press a pad inside the loop | Shows the loop's name: "Loop 1" (`ARL1`) |
 
 The view does not scroll along when the loop moves off the screen.
+
+### Cueing a loop
+
+The lane's audition pad (the rightmost pad of its row) cues that loop. It does what the loop's pad in song view's grid does:
+
+| When | Pressing the lane's audition pad |
+|---|---|
+| The arrangement plays and another loop is going round | Queues this loop: it takes over at the current loop's B, after the [count-in](#the-count-in-before-the-loops-change). Press again to cancel |
+| The arrangement plays and the play-head is not in a loop | Cues this loop: at the next bar line it is switched on and playback jumps to its A. The count-in runs over what is left of the bar. Press again to cancel |
+| The same, with the play-head already inside this loop's region | Switches the loop on at once; playback carries on and loops at B |
+| Clips are playing | Switches the loop on and arms the switch to the arrangement, which then starts at the loop's A. Press again to cancel |
+| Stopped | Switches that loop on, ready for `PLAY` |
+
+- "Going round" means the play-head is between the A and B of the loop that is switched on. A loop that is on while the play-head is somewhere else, before its A or past its B, is not going round: any loop's pad, also its own, cues a jump at the next bar line.
+- A press right on a bar line waits for the next one, a whole bar.
+
+- While a loop waits to take over, its audition pad blinks in its colour, and the audition pad of the loop that is going round shows that colour.
+- The display shows the loop's name. With nothing to play: "No arrangement" or "No loop region" (`NONE`). While recording: "Not while recording" (`CANT`).
+- With `LEARN` held the pad cues nothing: it sets the number of passes and the loop chain, see below.
 
 ### A set number of passes
 
@@ -58,7 +89,7 @@ A loop goes round until you switch it off. It can be given a number of passes in
 
 | Do this | It does |
 |---|---|
-| Hold the lane's audition pad (the rightmost pad of its row) + turn `SELECT` | Sets the number: "Loop passes: infinite" (`INFI`), then 1, 2, 3 and so on up to 99 |
+| Hold `LEARN`, hold the lane's audition pad + turn `SELECT` | Sets the number: "Loop passes: infinite" (`INFI`), then 1, 2, 3 and so on up to 99 |
 
 - The loop plays its passage that many times. After the last pass it switches itself off and playback runs on past B.
 - 1 means: play through once, with no jump back.
@@ -66,7 +97,7 @@ A loop goes round until you switch it off. It can be given a number of passes in
 - Changing the number while the loop goes round: a loop that is counting carries on counting, and ends at the next B if the new number is already reached. A loop that was on "infinite" starts counting from then.
 - Each loop has its own number, saved with the song.
 - When the purple loop switches itself off, its latched FX end with it. The latch is remembered: they are back when the loop is switched on again.
-- A loop queued from the grid pads still takes over at B, and then plays its own number of passes.
+- A queued loop still takes over at B, and then plays its own number of passes.
 
 ### The loop chain
 
@@ -76,15 +107,15 @@ Loops can follow one another by themselves, in an order you tap in.
 |---|---|
 | Hold `LEARN`, tap the lanes' audition pads one after the other, let go of `LEARN` | Those taps, in that order, are the chain: "Loop chain steps: 7" (`7`) |
 | Hold `LEARN`, tap just one lane's audition pad, let go | Clears the chain: "Loop chain cleared" (`CLR`) |
-| Hold `LEARN`, hold a lane's audition pad + turn `SELECT` | That loop's number of passes, as without `LEARN`. Such a press is not a tap |
+| Hold `LEARN`, hold a lane's audition pad + turn `SELECT` | That loop's number of passes. Such a press is not a tap |
 
 - Each tap is one turn of that loop. A turn is the loop's number of passes, or once through if it has no number.
 - A loop can be tapped several times, also twice in a row. Up to 16 taps.
 - When a turn is over, the next loop in the chain is switched on and playback jumps to its A. After the last step comes the first again.
 - Example: yellow, yellow, purple, yellow plays yellow twice, purple once, yellow once, and starts over. With yellow set to 2 passes each yellow step is two passes.
 - A loop that is not in the chain behaves as before: for ever, or its number of passes and then on past B.
-- **The lane's audition pad shows what comes after the loop's turn.** Lit in a loop's colour: that loop comes next. Dim white: a number of passes, then playback runs on. Dark: it goes round for ever.
-- A loop you switch on by hand, or queue from the grid pads, takes up the chain at its first step.
+- **The lane's audition pad shows what comes after the loop's turn.** Lit in a loop's colour: that loop comes next. Dim white: a number of passes, then playback runs on. Dark: it goes round for ever. A queued loop outranks the chain there.
+- A loop you switch on by hand, or queue, takes up the chain at its first step.
 - To leave a chain, switch the playing loop off: playback runs on.
 - The chain is saved with the song.
 - A step of a loop that is not there (the setting is at fewer loops than the chain uses) is passed over.
@@ -97,8 +128,8 @@ Over the last bar before another loop takes over, or before a loop with a number
 - The display counts the beats: "Beats Remaining: 4" (`4`), 3, 2, 1.
 - In arranger view, on each beat the lane of the loop that comes next flashes white, and so does the audition pad of the loop that is going round.
 - In song view's grid, the white launch playhead runs along the top row (if `Launch Event Playhead` is on in Community Features), and the next loop's pad flashes on the beat.
-- It comes before a chain step to another loop, before a loop queued from the grid pads takes over, and before a loop ends after its last pass. A loop that simply goes round again gets none.
-- A loop shorter than a bar counts what there is.
+- It comes before a chain step to another loop, before a queued loop takes over, and before a loop ends after its last pass. A loop that simply goes round again gets none.
+- A loop shorter than a bar counts what there is. So does a loop cued for the next bar line: it is counted in over what is left of the bar.
 
 ### Copying the loop into the arrangement
 
@@ -177,7 +208,7 @@ Purple's FX need `AFFECT ENTIRE` on. Holding a purple pad brings them in whether
 - The green and red pads do not switch the FX on by themselves; they are the handles for fades.
 - If latching is not possible the display says why: "Loop 2 is muted" (`MUTE`) or "Needs affect-entire" (`AFEN`).
 - The latch belongs to the loop. Switching the purple loop off takes its FX out of force; switching it on again, from its lane or from its grid pad, brings them back as they were latched. `SHIFT` + tap unlatches, also while the loop is off. The latch is saved with the song.
-- **Seeing what is latched:** hold `SHIFT` in arranger view. A latched loop's body lights in full, also while the loop is switched off. A latched, repeating fade shows as a running light instead: from A towards B for a fade in, from B towards A for a fade out, over as many pads as the fade is long at this zoom (at least one pad, at most the loop). With a bar per pad it ends on the pad the fade was set with.
+- **Seeing what is latched:** hold `SHIFT` in arranger view. A latched loop's body lights in full, also while the loop is switched off. A latched, repeating fade shows as a running light instead: from A towards B for a fade in, from B towards A for a fade out. It runs over as many pads as the fade was set with, 1 to 4 counted from the marker, at any zoom; a fade the length of the loop runs over the whole loop.
 - While purple's FX are heard, the song's automation of those 25 parameters is set aside, so it cannot fight them. It comes back, at the right place, when you let go. Tempo automation keeps running.
 - While you hold a purple pad, `BACK` only resets the FX. It does not clear the arrangement.
 
@@ -225,7 +256,7 @@ In the grid layout's right sidebar there is a yellow pad, third from the bottom,
 |---|---|
 | Clips are playing | Switches that loop on and arms the switch to the arrangement: when the current clips finish, the arrangement starts at the loop's A and loops. The pad blinks while it waits; press it again to cancel, or another loop's pad to change target |
 | The arrangement plays and another loop is going round | Queues this loop; it takes over at the current loop's B. Press again to cancel |
-| The arrangement plays without looping | Switches the loop on at once |
+| The arrangement plays and the play-head is not in a loop | Cues this loop: at the next bar line it is switched on and playback jumps to its A. Press again to cancel. With the play-head already inside this loop's region it is switched on at once |
 | Stopped | Selects that loop |
 
 - The pad is fully lit while the arrangement is playing that loop.

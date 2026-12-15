@@ -261,11 +261,14 @@ private:
 
 	// Sidebar pads for the arranger loops (community feature "Arranger Loop")
 	bool gridArrangerLoopPadExists(int32_t lane);
-	bool gridArrangerLoopPadPending(int32_t lane);
 	bool gridArrangerLoopPadLit(int32_t lane);
-	void gridArrangerLoopPadAction(int32_t lane);
 	uint8_t gridArrangerLoopPadsLastRendered = 0;
 
+public: // The loop lanes' audition pads in arranger view cue their loops with these, too
+	bool gridArrangerLoopPadPending(int32_t lane);
+	void gridArrangerLoopPadAction(int32_t lane);
+
+private:
 	[[nodiscard]] const size_t gridTrackCount() const;
 	uint32_t gridClipCountForTrack(Output* track);
 	uint32_t gridTrackIndexFromTrack(Output* track, uint32_t maxTrack);

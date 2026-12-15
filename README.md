@@ -1,7 +1,12 @@
 # Deluge Community Firmware
 
 ## This fork: SNDNMD
-This is a personal build of the community firmware (`release/1.3`) with five additions: an arranger loop with A and B markers, a second loop with its own song FX and fades, Fugue (three layers that vary a pattern, with one press), chord strum for keyboard view, and pattern roll for kit rows. All of them are off until switched on. How to use them: [docs/sndnmd_features.md](docs/sndnmd_features.md).
+This is a personal build of the community firmware (`release/1.3`) with the additions below. All of them are off until switched on. How to use them: [docs/sndnmd_features.md](docs/sndnmd_features.md).
+
+- **Arranger loop.** Up to three loops in the arrangement, each with A and B markers on a lane of its own. A loop can be set and cued while playing, play a set number of passes, hand over to the next loop in a chain after a count-in, and be copied into the arrangement. The second and third loop have their own song FX, with fades.
+- **Fugue.** Three layers that vary a pattern, with one press.
+- **Chord strum** for keyboard view.
+- **Pattern roll.** Swaps a kit row's pattern for a random one from a folder on the card, while playing.
 
 Everything below is the community firmware's own text.
 

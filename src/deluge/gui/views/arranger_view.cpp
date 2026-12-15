@@ -229,7 +229,7 @@ ActionResult ArrangerView::buttonAction(deluge::hid::Button b, bool on, bool inC
 				view.setKnobIndicatorLevels();
 				loopLaneRecouplePending = false;
 				loopLaneHoldUsed = true;
-				displayLoopLanePopup(lane, "Loop 2 FX reset", "RSET");
+				displayLoopLanePopup(lane, deluge::l10n::String::STRING_FOR_ARRANGER_LOOP_FX_RESET);
 			}
 			return ActionResult::DEALT_WITH;
 		}
@@ -573,6 +573,7 @@ bool ArrangerView::opened() {
 	loopMarkerSelected = LoopMarker::NONE;
 	loopLaneHeldX = -1;
 	loopLaneAuditionHeld = -1;
+	loopLearnTapLane = -1;
 
 	focusRegained();
 
@@ -736,12 +737,21 @@ void ArrangerView::drawAuditionSquare(int32_t yDisplay, RGB thisImage[]) {
 	// Arranger loop lane - what comes after the loop's turn. In the loop chain: the colour of the loop that follows.
 	// Not in the chain: dim white if it's got a number of passes (playback then runs on), dark if it goes round for
 	// ever.
+	// A loop that's been cued and is waiting to take over outranks that: it's what comes after the loop that's going
+	// round, and its own pad blinks in its colour.
 	if (int32_t loopLane = getLoopLaneFromYDisplay(yDisplay); loopLane != -1) {
 		int32_t nextLane = currentSong->getArrangerLoopAfterNextTurn(loopLane, getNumLoopLanes());
+		int32_t cuedLane = getLoopLaneCued();
+		if (cuedLane != -1 && (cuedLane == loopLane || currentSong->isArrangerLoopOn(loopLane))) {
+			nextLane = cuedLane;
+		}
 
 		// During the count-in before the loops change, the pad of the one that's going round flashes on each beat
 		if (isLoopCountInFlashOn() && currentSong->isArrangerLoopOn(loopLane)) {
 			thisColour = colours::white;
+		}
+		else if (cuedLane == loopLane && loopCueLook == 2) {
+			thisColour = colours::black;
 		}
 		else if (nextLane != -1) {
 			thisColour = getLoopLaneColour(nextLane);
@@ -1121,8 +1131,14 @@ ActionResult ArrangerView::handleEditPadAction(int32_t x, int32_t y, int32_t vel
 		}
 		// Arranger loop lane
 		else if (int32_t loopLane = getLoopLaneFromYDisplay(y); loopLane != -1) {
-			if (velocity != 0 && currentUIMode == UI_MODE_NONE) {
-				loopLanePadAction(loopLane, x, y);
+			if (velocity != 0) {
+				if (currentUIMode == UI_MODE_NONE) {
+					loopLanePadAction(loopLane, x, y);
+				}
+				// With LEARN held, two taps set the loop
+				else if (currentUIMode == UI_MODE_MIDI_LEARN) {
+					loopLaneLearnPadAction(loopLane, x);
+				}
 			}
 		}
 	}
@@ -1275,11 +1291,20 @@ ActionResult ArrangerView::handleAuditionPadAction(int32_t y, int32_t velocity, 
 	// Arranger loop lane - there's nothing to audition, and pressing here mustn't create a new Output like it would on
 	// an empty row. A release still has to get through if it's the end of a press which began before the lane moved
 	// to this row (which happens when that press created a new Output).
+	// Instead, the pad cues the loop, the way the loop's pad in the grid's sidebar does: it takes over from the loop
+	// that's going round when that gets to its point B, and so on - see SessionView::gridArrangerLoopPadAction().
+	// With LEARN held it sets things up instead, as in the grid: the loop chain, and the loop's number of passes.
 	if (int32_t loopLane = getLoopLaneFromYDisplay(y); loopLane != -1) {
 		bool isReleaseOfHeldPad =
 		    (velocity == 0 && currentUIMode == UI_MODE_HOLDING_ARRANGEMENT_ROW_AUDITION && y == yPressedActual);
 		if (!isReleaseOfHeldPad) {
-			loopPadForSetup(loopLane, velocity != 0);
+			if (velocity == 0 || Buttons::isButtonPressed(deluge::hid::button::LEARN)) {
+				loopPadForSetup(loopLane, velocity != 0);
+			}
+			else if (currentUIMode == UI_MODE_NONE) {
+				sessionView.gridArrangerLoopPadAction(loopLane);
+				uiNeedsRendering(ui, 0xFFFFFFFF, 0xFFFFFFFF);
+			}
 			return ActionResult::DEALT_WITH;
 		}
 	}
@@ -2504,24 +2529,20 @@ void ArrangerView::loopLanesPinnedChanged() {
 
 // "Loop 1" for the first loop, "Loop 2 FX" for the second, "Loop 3 FX" for the third. On 7-segment: ARL1, ARL2, ARL3
 void ArrangerView::displayLoopLaneName(int32_t lane) {
-	char sevenSegmentText[] = "ARL1";
-	sevenSegmentText[3] += lane;
-	displayLoopLanePopup(lane, lane ? "Loop 2 FX" : "Loop 2", sevenSegmentText);
+	displayLoopLanePopup(lane, lane ? deluge::l10n::String::STRING_FOR_ARRANGER_LOOP_NAME_FX
+	                                : deluge::l10n::String::STRING_FOR_ARRANGER_LOOP_NAME);
 }
 
-// A popup about one of the loops. On OLED those name the loop by its number: the text given begins "Loop 2", and is
-// shown like that for the second loop, as "Loop 1" for the first and as "Loop 3" for the third.
-void ArrangerView::displayLoopLanePopup(int32_t lane, char const* oledText, char const* sevenSegmentText) {
-	if (display->haveOLED()) {
-		char buffer[24];
-		strncpy(buffer, oledText, sizeof(buffer) - 1);
-		buffer[sizeof(buffer) - 1] = 0;
-		buffer[5] = '1' + lane;
-		display->displayPopup(buffer);
+// A popup about one of the loops. Where its text names the loop by number, the language files have a 2 there
+// ("Loop 2 FX latched", "ARL2"), and that becomes the number of the loop this is about.
+void ArrangerView::displayLoopLanePopup(int32_t lane, deluge::l10n::String text) {
+	char buffer[24];
+	strncpy(buffer, deluge::l10n::get(text), sizeof(buffer) - 1);
+	buffer[sizeof(buffer) - 1] = 0;
+	if (char* number = strchr(buffer, '2')) {
+		*number = '1' + lane;
 	}
-	else {
-		display->displayPopup(sevenSegmentText);
-	}
+	display->displayPopup(buffer);
 }
 
 // How many times the loop goes round before it switches itself off and playback runs on past B. 0 is for ever.
@@ -2599,6 +2620,12 @@ void ArrangerView::loopChainLearnButton(bool on) {
 	loopChainPendingLength = 0;
 	loopChainTapHeld = false;
 	loopLaneAuditionHeld = -1;
+
+	// And a first tap on a lane (see loopLaneLearnPadAction()) that never got its second has come to nothing
+	if (loopLearnTapLane != -1) {
+		loopLearnTapLane = -1;
+		redrawLoopLanes();
+	}
 }
 
 // Yellow for the first loop, purple for the second, orange for the third
@@ -2644,7 +2671,8 @@ void ArrangerView::renderLoopLane(int32_t lane, int32_t xScroll, uint32_t xZoom,
 
 	// While SHIFT is held, a loop with FX settings of its own shows what's latched - switched on or not. Just a latch:
 	// the body lit in full. A latched fade that starts over each time round: a light running from A (fade in) or from
-	// B (fade out), over as much of the lane as the fade is long at this zoom - at least one square, at most the loop.
+	// B (fade out), over as many squares as the pad it was set with is away from the marker's - a square per bar of
+	// the fade, at whatever zoom. A fade the length of the loop runs the length of the lane's body.
 	int32_t runLength = 0; // In squares. 0: no running light
 	int32_t runLit = 0;    // How many of those are lit right now
 	bool runFromEnd = false;
@@ -2652,8 +2680,10 @@ void ArrangerView::renderLoopLane(int32_t lane, int32_t xScroll, uint32_t xZoom,
 		const LoopFxFadeState& fade = loopFxFades[lane];
 		bodyColour = fullBodyColour;
 		if (fade.type != LoopFxFade::NONE && fade.repeat && currentSong->arrangerLoops[lane].fxFadeRepeats) {
-			int32_t fadeTicks = (float)fade.lengthSamples / playbackHandler.getTimePerInternalTickFloat();
-			runLength = std::max<int32_t>((fadeTicks + (xZoom >> 1)) / xZoom, 1);
+			runLength = fade.numBars;
+			if (!runLength) {
+				runLength = std::clamp<int32_t>((loopEnd - loopStart) / (int32_t)xZoom, 1, kDisplayWidth);
+			}
 
 			// It grows a square per step, stays whole for two steps, then starts over from nothing
 			runLit = std::min<int32_t>((loopLatchLook - 1) % (runLength + 3), runLength);
@@ -2703,9 +2733,48 @@ void ArrangerView::renderLoopLane(int32_t lane, int32_t xScroll, uint32_t xZoom,
 			}
 		}
 
+		// The first of the two taps that set a loop with LEARN held, waiting for the second
+		if (lane == loopLearnTapLane && squareStartPos < loopLearnTapEnd && squareEndPos > loopLearnTapStart) {
+			colour = colours::white;
+		}
+
 		image[xDisplay] = colour;
 		squareStartPos = squareEndPos;
 	}
+}
+
+// With LEARN held, two taps on a lane set its loop on the spot: it runs from the one pad to the end of the other,
+// whichever was tapped first. The first tap's pad lights white until the second comes. A tap on another lane starts
+// over there, and letting go of LEARN after just one tap leaves the loop as it was - see loopChainLearnButton().
+// Like placing a marker, this only sets the points: no loop gets switched on or off.
+void ArrangerView::loopLaneLearnPadAction(int32_t lane, int32_t x) {
+	int32_t xScroll = currentSong->xScroll[NAVIGATION_ARRANGEMENT];
+	int32_t squareStart = getPosFromSquare(x, xScroll);
+	int32_t squareEnd = getPosFromSquare(x + 1, xScroll);
+
+	if (squareStart < 0 || squareEnd <= squareStart) {
+		return;
+	}
+
+	displayLoopLaneName(lane);
+
+	if (loopLearnTapLane != lane) {
+		loopLearnTapLane = lane;
+		loopLearnTapStart = squareStart;
+		loopLearnTapEnd = squareEnd;
+		redrawLoopLanes();
+		return;
+	}
+
+	currentSong->setArrangerLoopPoints(lane, std::min(squareStart, loopLearnTapStart),
+	                                   std::max(squareEnd, loopLearnTapEnd));
+	loopLearnTapLane = -1;
+
+	// A marker of this loop that was blinking, waiting to be placed, has nothing left to wait for
+	if (loopMarkerSelectedLane == lane) {
+		loopMarkerSelected = LoopMarker::NONE;
+	}
+	loopPointsChanged();
 }
 
 // Tap a marker and it blinks, like the end marker in audio clip view. Then tap anywhere else in the lane to put it
@@ -2892,7 +2961,7 @@ void ArrangerView::loopLanePadReleased() {
 			currentSong->arrangerLoops[loopLaneHeldLane].coupled = true;
 			loopPointsChanged();
 		}
-		displayLoopLanePopup(loopLaneHeldLane, "Loop 2 coupled", "COUP");
+		displayLoopLanePopup(loopLaneHeldLane, deluge::l10n::String::STRING_FOR_ARRANGER_LOOP_COUPLED);
 	}
 
 	// Let go while it was showing what SELECT would repeat - that's called off
@@ -2913,17 +2982,17 @@ void ArrangerView::toggleLoopFxLatch(int32_t lane) {
 	Song::ArrangerLoop& loop = currentSong->arrangerLoops[lane];
 	if (loop.fxLatched) {
 		loop.fxLatched = false;
-		displayLoopLanePopup(lane, "Loop 2 FX unlatched", "OFF");
+		displayLoopLanePopup(lane, deluge::l10n::String::STRING_FOR_ARRANGER_LOOP_FX_UNLATCHED);
 	}
 	else if (!loop.on) {
-		displayLoopLanePopup(lane, "Loop 2 is muted", "MUTE");
+		displayLoopLanePopup(lane, deluge::l10n::String::STRING_FOR_ARRANGER_LOOP_MUTED);
 	}
 	else if (!currentSong->affectEntire) {
-		display->displayPopup(display->haveOLED() ? "Needs affect-entire" : "AFEN");
+		display->displayPopup(deluge::l10n::get(deluge::l10n::String::STRING_FOR_ARRANGER_LOOP_NEEDS_AFFECT_ENTIRE));
 	}
 	else {
 		loop.fxLatched = true;
-		displayLoopLanePopup(lane, "Loop 2 FX latched", "LTCH");
+		displayLoopLanePopup(lane, deluge::l10n::String::STRING_FOR_ARRANGER_LOOP_FX_LATCHED);
 	}
 	updateLoopFx();
 }
@@ -2934,11 +3003,11 @@ void ArrangerView::startLoopFxFade(int32_t lane, bool fadeOut, int32_t numBars, 
                                    bool latchAndRepeat) {
 	Song::ArrangerLoop& loop = currentSong->arrangerLoops[lane];
 	if (!loop.on) {
-		displayLoopLanePopup(lane, "Loop 2 is muted", "MUTE");
+		displayLoopLanePopup(lane, deluge::l10n::String::STRING_FOR_ARRANGER_LOOP_MUTED);
 		return;
 	}
 	if (!currentSong->affectEntire) {
-		display->displayPopup(display->haveOLED() ? "Needs affect-entire" : "AFEN");
+		display->displayPopup(deluge::l10n::get(deluge::l10n::String::STRING_FOR_ARRANGER_LOOP_NEEDS_AFFECT_ENTIRE));
 		return;
 	}
 
@@ -2950,6 +3019,7 @@ void ArrangerView::startLoopFxFade(int32_t lane, bool fadeOut, int32_t numBars, 
 	LoopFxFadeState& fade = loopFxFades[lane];
 	fade.type = fadeOut ? LoopFxFade::OUT : LoopFxFade::IN;
 	fade.repeat = latchAndRepeat;
+	fade.numBars = numBars;
 	fade.lengthSamples =
 	    std::max<uint32_t>(1, (uint32_t)((float)lengthTicks * playbackHandler.getTimePerInternalTickFloat()));
 	loopFxFadeFromHold = true;
@@ -3228,6 +3298,17 @@ void ArrangerView::redrawLoopLanes(bool withAuditionPads) {
 	}
 }
 
+// Which loop has been cued and is waiting to take over - from the clips that are playing, or from the loop that's
+// going round. -1 if none.
+int32_t ArrangerView::getLoopLaneCued() {
+	for (int32_t lane = getNumLoopLanes() - 1; lane >= 0; lane--) {
+		if (sessionView.gridArrangerLoopPadPending(lane)) {
+			return lane;
+		}
+	}
+	return -1;
+}
+
 // The count-in before the loops change, like the one before clips launch. Over the last bar before the play-head gets
 // to the point B where another loop takes over (queued up, or next in the chain), or where the loop going round
 // switches itself off, the display counts the beats down, and on each beat the lane of the loop that's next and the
@@ -3240,27 +3321,42 @@ void ArrangerView::updateLoopCountIn() {
 	int32_t loopStart;
 	int32_t loopEnd;
 
-	if (currentSong && currentPlaybackMode == &arrangement && playbackHandler.isEitherClockActive()
-	    && arrangement.getLoopPoints(&loopStart, &loopEnd)) {
+	if (currentSong && currentPlaybackMode == &arrangement && playbackHandler.isEitherClockActive()) {
 		int32_t sixteenthLength = currentSong->getSixteenthNoteLength();
-		int32_t ticksLeft = loopEnd - arrangement.getLivePos();
+		int32_t livePos = arrangement.getLivePos();
 
-		if (ticksLeft > 0 && ticksLeft <= sixteenthLength * 16) {
-			int32_t chainPos;
-			bool turnOver;
-			nextLane = currentSong->getArrangerLoopAtNextEnd(getNumLoopLanes(), &chainPos, &turnOver);
-			if (nextLane != currentSong->getArrangerLoopThatsOn()) {
+		// A loop that was cued while the play-head wasn't inside one takes over at the next bar line
+		if (int32_t ticksLeft = arrangement.getTicksTilCuedLoopStarts(livePos)) {
+			if (ticksLeft <= sixteenthLength * 16) {
+				nextLane = currentSong->arrangerLoopQueuedLane;
 				sixteenths = (ticksLeft - 1) / sixteenthLength + 1;
+			}
+		}
+
+		// Otherwise it's about the end of the loop that's on
+		else if (arrangement.getLoopPoints(&loopStart, &loopEnd)) {
+			int32_t ticksLeft = loopEnd - livePos;
+
+			if (ticksLeft > 0 && ticksLeft <= sixteenthLength * 16) {
+				int32_t chainPos;
+				bool turnOver;
+				nextLane = currentSong->getArrangerLoopAtNextEnd(getNumLoopLanes(), &chainPos, &turnOver);
+				if (nextLane != currentSong->getArrangerLoopThatsOn()) {
+					sixteenths = (ticksLeft - 1) / sixteenthLength + 1;
+				}
 			}
 		}
 	}
 
-	if (sixteenths == loopCountInSixteenths) {
+	// Another loop can get cued while the count-in runs - then it's that one's lane that flashes from here on
+	bool nextLaneChanges = sixteenths && nextLane != loopCountInNextLane;
+
+	if (sixteenths == loopCountInSixteenths && !nextLaneChanges) {
 		return;
 	}
 
 	// Each beat is two looks of the pads - flash on, flash off - and one number on the display
-	bool padsChange = ((sixteenths + 1) >> 1) != ((loopCountInSixteenths + 1) >> 1);
+	bool padsChange = nextLaneChanges || ((sixteenths + 1) >> 1) != ((loopCountInSixteenths + 1) >> 1);
 	bool beatChanges = ((sixteenths + 3) >> 2) != ((loopCountInSixteenths + 3) >> 2);
 	loopCountInSixteenths = sixteenths;
 	loopCountInNextLane = sixteenths ? nextLane : -1;
@@ -4137,6 +4233,16 @@ void ArrangerView::graphicsRoutine() {
 	if (newLoopLatchLook != loopLatchLook && ui == this && currentUIMode == UI_MODE_NONE) {
 		loopLatchLook = newLoopLatchLook;
 		redrawLoopLanes();
+	}
+
+	// Arranger loop lanes - the audition pad of a loop that's been cued, and is waiting to take over, blinks (see
+	// drawAuditionSquare()). It flips about every 190ms
+	uint8_t newLoopCueLook = (getLoopLaneCued() != -1) ? (1 + ((AudioEngine::audioSampleTimer >> 13) & 1)) : 0;
+	if (newLoopCueLook != loopCueLook) {
+		loopCueLook = newLoopCueLook;
+		if (ui == this) {
+			uiNeedsRendering(this, 0, 0xFFFFFFFF);
+		}
 	}
 
 	int32_t loopLaneY = getLoopLaneYDisplay(loopMarkerSelectedLane);

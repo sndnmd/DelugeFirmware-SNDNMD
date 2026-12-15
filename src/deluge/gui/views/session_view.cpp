@@ -4037,17 +4037,21 @@ void SessionView::gridArrangerLoopPadAction(int32_t lane) {
 	int32_t loopEnd = currentSong->getArrangerLoopEnd(lane);
 
 	// Nothing in the arrangement, or no loop region to play - there's nothing to switch over to. Hint at that by
-	// flashing the SONG button, which is where you'd go to find the arrangement.
+	// flashing the SONG button, which is where you'd go to find the arrangement. (Not when this is for a loop lane's
+	// audition pad in arranger view, where that button's blinking already.)
 	bool noArrangement = !currentSong->arrangementHasAnyClipInstances();
 	if (noArrangement || loopEnd <= loopStart) {
-		indicator_leds::blinkLed(IndicatorLED::SESSION_VIEW, 4, 1);
-		display->displayPopup(display->haveOLED() ? (noArrangement ? "No arrangement" : "No loop region") : "NONE");
+		if (getCurrentUI() == this) {
+			indicator_leds::blinkLed(IndicatorLED::SESSION_VIEW, 4, 1);
+		}
+		display->displayPopup(l10n::get(noArrangement ? l10n::String::STRING_FOR_ARRANGER_LOOP_NO_ARRANGEMENT
+		                                              : l10n::String::STRING_FOR_ARRANGER_LOOP_NO_REGION));
 		return;
 	}
 
 	// The arrangement doesn't loop while recording
 	if (playbackHandler.recording != RecordingMode::OFF) {
-		display->displayPopup(display->haveOLED() ? "Not while recording" : "CANT");
+		display->displayPopup(l10n::get(l10n::String::STRING_FOR_ARRANGER_LOOP_REPEAT_RECORDING));
 		return;
 	}
 
@@ -4090,26 +4094,31 @@ void SessionView::gridArrangerLoopPadAction(int32_t lane) {
 
 	// The arrangement is playing
 	else {
+		int32_t livePos = arrangement.getLivePos();
 		int32_t currentLoopStart = 0;
 		int32_t currentLoopEnd = 0;
-		bool looping =
-		    arrangement.getLoopPoints(&currentLoopStart, &currentLoopEnd) && arrangement.getLivePos() < currentLoopEnd;
+		bool goingRound = arrangement.getLoopPoints(&currentLoopStart, &currentLoopEnd) && livePos >= currentLoopStart
+		                  && livePos < currentLoopEnd;
 
-		// This loop's the one that's on already - all that's left to do is call off another one, if it was waiting
-		if (currentSong->isArrangerLoopOn(lane)) {
+		// This loop's the one that's going round - all that's left to do is call off another one, if it was waiting
+		if (goingRound && currentSong->isArrangerLoopOn(lane)) {
 			currentSong->arrangerLoopQueuedLane = -1;
 		}
 
-		// Another loop's going round - this one takes over when the play-head gets to the end of it.
-		// Or if this one was waiting already, call that off.
-		else if (looping) {
-			currentSong->arrangerLoopQueuedLane = (currentSong->arrangerLoopQueuedLane == lane) ? -1 : lane;
-		}
-
-		// Nothing's looping - switch this loop on right away
-		else {
+		// The play-head's inside this loop's region, and no loop's going round - switch this one on right away
+		else if (!goingRound && livePos >= loopStart && livePos < loopEnd) {
 			currentSong->setArrangerLoopOn(lane, true);
 			playbackHandler.expectEvent();
+		}
+
+		// Otherwise this loop is cued. If another loop's going round, it takes over when the play-head gets to the end
+		// of that. And if the play-head is anywhere else, at the next bar line, with a jump to this loop's point A -
+		// see Arrangement::getTicksTilCuedLoopStarts(). Or if this loop was waiting already, call that off.
+		else {
+			currentSong->arrangerLoopQueuedLane = (currentSong->arrangerLoopQueuedLane == lane) ? -1 : lane;
+			if (!goingRound) {
+				playbackHandler.expectEvent(); // The bar line has just become a moment to be there for
+			}
 		}
 	}
 

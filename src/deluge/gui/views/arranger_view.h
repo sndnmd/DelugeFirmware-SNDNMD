@@ -19,6 +19,7 @@
 
 #include "definitions_cxx.hpp"
 #include "gui/colour/colour.h"
+#include "gui/l10n/strings.h"
 #include "gui/views/timeline_view.h"
 
 class ClipInstance;
@@ -141,7 +142,11 @@ public:
 	uint32_t loopRepeatDoneTime{};
 	LoopMarker loopLanePressedMarker{LoopMarker::NONE}; // Marker on the held pad, if any
 	static constexpr int32_t kNumLoopLanes = 3;
-	int8_t loopLaneAuditionHeld{-1}; // Lane whose audition pad is being held down. -1 if none
+	int8_t loopLaneAuditionHeld{-1}; // Lane whose audition pad is being held down with LEARN. -1 if none
+	int8_t loopLearnTapLane{-1};     // Lane that's had the first of the two taps that set its loop with LEARN held
+	uint8_t loopCueLook{};           // A cued loop's audition pad blinks. 0: none cued. 1: lit. 2: dark
+	int32_t loopLearnTapStart{};     // The square of that first tap
+	int32_t loopLearnTapEnd{};
 	void changeLoopLanePasses(int32_t lane, int32_t offset);
 
 	// Loop chain being tapped in with LEARN held. It becomes the song's when LEARN is let go
@@ -166,8 +171,9 @@ public:
 	enum class LoopFxFade : uint8_t { NONE, IN, OUT };
 	struct LoopFxFadeState {
 		LoopFxFade type{LoopFxFade::NONE};
-		bool repeat{};  // Latched fade which starts over each time the loop comes round
-		bool waiting{}; // A latched, repeating fade is waiting for the loop to be switched back on
+		bool repeat{};     // Latched fade which starts over each time the loop comes round
+		bool waiting{};    // A latched, repeating fade is waiting for the loop to be switched back on
+		uint8_t numBars{}; // As it was set: by the pad this many away from the marker's. 0: the length of the loop
 		uint32_t lengthSamples{};
 	};
 	LoopFxFadeState loopFxFades[kNumLoopLanes]; // By lane. The first loop's is never used
@@ -241,6 +247,8 @@ private:
 	// arranger loop lanes
 	void renderLoopLane(int32_t lane, int32_t xScroll, uint32_t xZoom, RGB* image, int32_t renderWidth);
 	void loopLanePadAction(int32_t lane, int32_t x, int32_t y);
+	void loopLaneLearnPadAction(int32_t lane, int32_t x);
+	[[gnu::noinline]] int32_t getLoopLaneCued();
 	void loopLanePadReleased();
 	void shiftLoop(int32_t lane, int32_t shift);
 	void repeatLoop(int32_t lane); // This and the next three are in arranger_loop_repeat.cpp
@@ -252,7 +260,7 @@ private:
 	bool isAnyPadDownOnLoopLane(int32_t lane);
 	void toggleLoopFxLatch(int32_t lane);
 	void startLoopFxFade(int32_t lane, bool fadeOut, int32_t numBars, int32_t lengthTicks, bool latchAndRepeat);
-	[[gnu::noinline]] void displayLoopLanePopup(int32_t lane, char const* oledText, char const* sevenSegmentText);
+	[[gnu::noinline]] void displayLoopLanePopup(int32_t lane, deluge::l10n::String text);
 	[[gnu::noinline]] void redrawLoopLanes(bool withAuditionPads = false);
 	void loopPointsChanged();
 };

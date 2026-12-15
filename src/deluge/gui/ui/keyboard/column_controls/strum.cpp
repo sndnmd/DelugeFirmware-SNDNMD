@@ -330,7 +330,7 @@ void StrumColumn::handlePad(ModelStackWithTimelineCounter* modelStackWithTimelin
 
 		if (pad.y == kPadOff) {
 			settings.mode = StrumMode::OFF;
-			display->displayPopup(display->haveOLED() ? "Strum off" : "OFF");
+			display->displayPopup(l10n::get(l10n::String::STRING_FOR_COLUMN_STRUM_OFF));
 		}
 		else if (isSpeedPad) {
 			uint8_t step = pad.y - kPadFirstSpeed;

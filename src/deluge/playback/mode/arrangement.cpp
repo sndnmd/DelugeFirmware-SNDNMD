@@ -112,11 +112,16 @@ bool Arrangement::endPlayback() {
 	return false; // No song swap
 }
 
-// Arranger loop (community feature). Returns whether the arrangement should loop right now, and between which points.
+// Arranger loop (community feature). Never loop while recording, resampling or exporting - those need the arrangement
+// to run through and end
+static bool arrangerLoopsAllowed() {
+	return playbackHandler.recording == RecordingMode::OFF && !audioRecorder.isCurrentlyResampling()
+	       && !stemExport.processStarted;
+}
+
+// Returns whether the arrangement should loop right now, and between which points.
 bool Arrangement::getLoopPoints(int32_t* loopStart, int32_t* loopEnd) {
-	// Never loop while recording, resampling or exporting - those need the arrangement to run through and end
-	if (playbackHandler.recording != RecordingMode::OFF || audioRecorder.isCurrentlyResampling()
-	    || stemExport.processStarted) {
+	if (!arrangerLoopsAllowed()) {
 		return false;
 	}
 
@@ -130,6 +135,26 @@ bool Arrangement::getLoopPoints(int32_t* loopStart, int32_t* loopEnd) {
 	*loopStart = currentSong->getArrangerLoopStart(lane);
 	*loopEnd = currentSong->getArrangerLoopEnd(lane);
 	return (*loopEnd > *loopStart);
+}
+
+// Arranger loop - when a loop that's been cued takes over depends on where the play-head is. Inside the loop that's
+// switched on - so that one's going round - the cued loop takes over at its point B, and
+// Song::arrangerLoopReachedEnd() sees to that. Anywhere else, it takes over at the next bar line, and this says how
+// many ticks from pos that is. Returns 0 if no loop is waiting for a bar line.
+int32_t Arrangement::getTicksTilCuedLoopStarts(int32_t pos) {
+	int32_t lane = currentSong->arrangerLoopQueuedLane;
+	if (lane < 0 || lane >= arrangerView.getNumLoopLanes() || pos < 0 || !arrangerLoopsAllowed()) {
+		return 0;
+	}
+
+	int32_t loopStart = 0;
+	int32_t loopEnd = 0;
+	if (getLoopPoints(&loopStart, &loopEnd) && pos >= loopStart && pos < loopEnd) {
+		return 0; // A loop's going round, so the cued one is waiting for its point B
+	}
+
+	int32_t barLength = currentSong->getBarLength();
+	return barLength - (pos % barLength);
 }
 
 // Arranger loop - called from doTickForward() when the play-head reaches point B. Moves the play-head without
@@ -195,6 +220,25 @@ void Arrangement::doTickForward(int32_t posIncrement) {
 			// Everything has just been set up at the new pos, same as for the first, 0-length tick of playback
 			posIncrement = 0;
 			anyChangeToSessionClipsPlaying = true;
+		}
+	}
+
+	// Arranger loop - or if a loop was cued while the play-head wasn't inside one, and we've just arrived at the bar
+	// line it was waiting for, switch it on and jump to its point A
+	if (posIncrement > 0) {
+		int32_t ticksTilCuedLoop = getTicksTilCuedLoopStarts(lastProcessedPos - posIncrement);
+		if (ticksTilCuedLoop && posIncrement >= ticksTilCuedLoop) {
+			int32_t overshoot = posIncrement - ticksTilCuedLoop; // Normally 0 - we land exactly on the bar line
+
+			currentSong->setArrangerLoopOn(currentSong->arrangerLoopQueuedLane, true);
+			looping = getLoopPoints(&loopStart, &loopEnd);
+			uiNeedsRendering(&arrangerView, 0xFFFFFFFF, 0xFFFFFFFF);
+
+			if (looping) {
+				jumpToLoopStart(loopStart + (overshoot % (loopEnd - loopStart)));
+				posIncrement = 0;
+				anyChangeToSessionClipsPlaying = true;
+			}
 		}
 	}
 
@@ -407,6 +451,15 @@ justDoArp:
 	if (looping && lastProcessedPos < loopEnd) {
 		playbackHandler.swungTicksTilNextEvent =
 		    std::min(playbackHandler.swungTicksTilNextEvent, loopEnd - lastProcessedPos);
+	}
+
+	// And the same for the bar line that a cued loop's waiting for. If point A of the loop that's on comes before
+	// that, be there too - from there on that loop's going round, and the cued one waits for its point B instead
+	if (int32_t ticksTilCuedLoop = getTicksTilCuedLoopStarts(lastProcessedPos)) {
+		if (looping && lastProcessedPos < loopStart) {
+			ticksTilCuedLoop = std::min(ticksTilCuedLoop, loopStart - lastProcessedPos);
+		}
+		playbackHandler.swungTicksTilNextEvent = std::min(playbackHandler.swungTicksTilNextEvent, ticksTilCuedLoop);
 	}
 
 	// If nothing further in the arrangement, we usually just stop playing

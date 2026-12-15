@@ -52,13 +52,14 @@ public:
 	                                  bool shouldCloneRepeats = false);
 	int32_t getLivePos(uint32_t* timeRemainder = nullptr);
 	void endAnyLinearRecording();
-	bool getLoopPoints(int32_t* loopStart, int32_t* loopEnd);
+	[[gnu::noinline]] bool getLoopPoints(int32_t* loopStart, int32_t* loopEnd);
+	[[gnu::noinline]] int32_t getTicksTilCuedLoopStarts(int32_t pos);
 
 	int32_t lastProcessedPos;
 	int32_t playbackStartedAtPos;
 
 private:
-	void jumpToLoopStart(int32_t newPos);
+	[[gnu::noinline]] void jumpToLoopStart(int32_t newPos);
 };
 
 extern Arrangement arrangement;
